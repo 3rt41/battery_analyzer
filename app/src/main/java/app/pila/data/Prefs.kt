@@ -2,6 +2,7 @@ package app.pila.data
 
 import android.content.Context
 import androidx.core.content.edit
+import app.pila.core.CellLayout
 
 class Prefs(context: Context) {
     private val p = context.getSharedPreferences("pila", Context.MODE_PRIVATE)
@@ -27,18 +28,30 @@ class Prefs(context: Context) {
         get() = p.getInt("maxChargeW", 0)
         set(v) = p.edit { putInt("maxChargeW", v) }
 
-    /** Alcuni telefoni a doppia cella comunicano la corrente di una sola cella. */
-    var dualCell: Boolean
-        get() = p.getBoolean("dualCell", false)
-        set(v) = p.edit { putBoolean("dualCell", v) }
+    /** Com'è fatta la batteria, scelto dall'utente o automatico. */
+    var cells: CellLayout
+        get() = CellLayout.entries.firstOrNull { it.name == p.getString("cells", null) } ?: CellLayout.AUTO
+        set(v) = p.edit {
+            putString("cells", v.name)
+            // Le conclusioni tratte con l'impostazione precedente non valgono più.
+            remove("currentTotal"); remove("counterTotal")
+        }
 
-    /** Vero quando la correzione è già stata decisa, dall'utente o in automatico. */
-    val dualCellDecided get() = p.contains("dualCell")
+    /** Con celle in serie: il telefono dichiara già la corrente (o la carica) di tutta la batteria. */
+    var currentTotal: Boolean
+        get() = p.getBoolean("currentTotal", false)
+        set(v) = p.edit { putBoolean("currentTotal", v) }
+    var counterTotal: Boolean
+        get() = p.getBoolean("counterTotal", false)
+        set(v) = p.edit { putBoolean("counterTotal", v) }
 
-    /** Il contatore di carica conta una cella sola: null finché non lo si è verificato. */
-    var halfCounter: Boolean?
-        get() = if (p.contains("halfCounter")) p.getBoolean("halfCounter", false) else null
-        set(v) = p.edit { if (v == null) remove("halfCounter") else putBoolean("halfCounter", v) }
+    /** Automatica, modello non in tabella: le misure hanno mostrato letture di una cella sola. */
+    var seriesDetected: Boolean
+        get() = p.getBoolean("seriesDetected", false)
+        set(v) = p.edit { putBoolean("seriesDetected", v) }
+
+    /** Rimasto dalla 1.1, serve solo a riportare grezze le letture salvate allora. */
+    val oldDoubled get() = p.getBoolean("dualCell", false)
 
     /** Vero quando si è vista una corrente possibile solo se espressa in µA, come da specifica. */
     var microAmps: Boolean

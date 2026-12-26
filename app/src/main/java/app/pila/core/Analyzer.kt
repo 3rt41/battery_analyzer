@@ -258,6 +258,7 @@ object Analyzer {
         val x = s[a]
         val z = s[closing]
         if (z.ts - x.ts < 2 * 60_000 && last != s.lastIndex) return null
+        var longest = 0L // con letture troppo rade la somma della corrente non vale
         var wh = 0.0; var mah = 0.0; var ms = 0L; var maxW = 0.0; var maxT = 0
         val pts = ArrayList<Pair<Long, Double>>(last - a + 1)
         for (k in a..last) {
@@ -268,6 +269,7 @@ object Analyzer {
             if (k < closing && s[k].level < 100) {
                 val dt = s[k + 1].elapsed - s[k].elapsed
                 wh += w * dt / HOUR; ms += dt
+                longest = max(longest, dt)
                 mah += max(0, s[k].currentMa) * dt / HOUR
             }
         }
@@ -276,47 +278,32 @@ object Analyzer {
         val added = if (x.chargeUah > 0 && s[full].chargeUah > 0) (s[full].chargeUah - x.chargeUah) / 1000.0 else 0.0
         return ChargeSession(
             x.ts, z.ts, x.level, z.level, if (ms > 0) wh / (ms / HOUR) else 0.0, maxW, maxT,
-            x.plugged, max(0.0, added), pts, mah,
+            x.plugged, max(0.0, added), pts, if (longest <= 4 * 60_000) mah else 0.0,
         )
     }
 
     /**
-     * Vero se la corrente misurata spiega solo metà della carica entrata: il telefono riferisce una cella su due.
-     * Null se la ricarica è troppo corta per dirlo.
-     */
-    fun halvedCurrent(c: ChargeSession, designMah: Double): Boolean? {
-        val points = c.toLevel - c.fromLevel
-        if (points < 12 || c.currentMah <= 0) return null
-        return c.currentMah / (points / 100.0 * designMah) in 0.35..0.62
-    }
-
-    /** Come sopra per il contatore di carica: a [level]% dovrebbe segnare circa quella quota della capacità. */
-    fun halvedCounter(chargeUah: Long, level: Int, designMah: Double): Boolean =
-        level >= 20 && chargeUah / 1000.0 / (level / 100.0 * designMah) in 0.3..0.58
-
-    /**
-     * @param measured capacità dedotte dalle ricariche passate, dalla più vecchia
+     * Solo da ricariche lunghe: il rapporto istantaneo tra carica residua e livello è troppo facile da falsare.
+     * @param measures già riferite a tutta la batteria, dalla più vecchia
      * @param official stato di salute comunicato dal sistema, se accessibile
      */
-    fun health(s: List<Sample>, measured: List<Double>, designMah: Double?, official: Int?): Health {
-        fun plausible(mah: Double) = if (designMah != null) mah / designMah in 0.4..1.2 else mah in 800.0..12_000.0
-        val sessions = measured.filter(::plausible).takeLast(8)
-        val instant = s.asReversed().asSequence()
-            .filter { it.level in 50..99 && it.chargeUah > 0 }.take(300)
-            .map { it.chargeUah / 1000.0 / it.level * 100 }.filter(::plausible).toList()
-        val full = when {
-            sessions.size >= 2 -> median(sessions)
-            instant.isNotEmpty() -> median(instant)
-            else -> sessions.firstOrNull()
+    fun health(measures: List<CapacityMeasure>, designMah: Double?, official: Int?): Health {
+        val valid = measures.mapNotNull { it.full(designMah) }.takeLast(8)
+        val full = if (valid.isEmpty()) null else median(valid)
+        if (official != null) {
+            return Health(official, full ?: designMah?.let { it * official / 100 }, designMah, Confidence.OFFICIAL, valid.size)
         }
         val pct = if (full != null && designMah != null) min(100, (full / designMah * 100).roundToInt()) else null
-        return when {
-            official != null -> Health(official, full ?: designMah?.let { it * official / 100 }, designMah, Confidence.OFFICIAL, sessions.size)
-            pct == null -> Health(null, full, designMah, Confidence.NONE, sessions.size)
-            sessions.size >= 2 -> Health(pct, full, designMah, Confidence.GOOD, sessions.size)
-            else -> Health(pct, full, designMah, Confidence.PRELIMINARY, sessions.size)
+        val confidence = when {
+            pct == null -> Confidence.NONE
+            valid.size >= 2 -> Confidence.GOOD
+            else -> Confidence.PRELIMINARY
         }
+        return Health(pct, full, designMah, confidence, valid.size, rejected = measures.size - valid.size.coerceAtMost(measures.size))
     }
+
+    /** Meno di un ciclo ogni 20 giorni di vita non è credibile: di solito il contatore è stato azzerato. */
+    fun cyclesCredible(cycles: Int, ageDays: Int?): Boolean = ageDays == null || cycles >= ageDays / 20
 
     fun habits(s: List<Sample>): Habits {
         var hot = 0L; var full = 0L; var deep = 0

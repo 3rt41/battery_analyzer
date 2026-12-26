@@ -394,7 +394,7 @@ private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSess
         Need("Caricatore", adv.charger)
         Need("Cavo", adv.cable)
         val dual = r?.fit == Fit.BELOW && phone.maybeDualCell
-        (if (dual) "Se usi già quello originale, aspetta: dopo 12 punti di ricarica Pila verifica se il telefono dichiara solo metà dei watt" else adv.note)?.let {
+        (if (dual) "Se usi già quello originale, controlla nelle impostazioni come sono collegate le celle" else adv.note)?.let {
             Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
         }
     }
@@ -434,8 +434,9 @@ fun HealthScreen(s: UiState) {
         val p = h.percent
         if (p == null) {
             Title(
-                "Salute non ancora misurabile",
-                if (h.designMah == null) "Il telefono non dichiara la capacità di fabbrica. Inseriscila nelle impostazioni."
+                if (h.rejected > 0) "Letture poco affidabili" else "Salute non ancora misurata",
+                if (h.rejected > 0) "Nelle ultime ricariche i dati del telefono si contraddicevano, quindi Pila non dà un numero. Controlla capacità e celle nelle impostazioni."
+                else if (h.designMah == null) "Il telefono non dichiara la capacità di fabbrica. Inseriscila nelle impostazioni."
                 else "Fai una ricarica di almeno 25 punti percentuali: Pila misurerà quanta energia entra davvero.",
             )
         } else {
@@ -460,7 +461,7 @@ fun HealthScreen(s: UiState) {
                 when (h.confidence) {
                     Confidence.OFFICIAL -> "Valore comunicato da Android."
                     Confidence.GOOD -> "Stima solida: misurata su ${h.measures} ricariche."
-                    else -> "Stima preliminare. Diventa solida dopo due ricariche di almeno 25 punti."
+                    else -> "Stima preliminare, da una sola ricarica. Diventa solida dalla seconda di almeno 25 punti."
                 },
                 Modifier.padding(top = 4.dp), style = Pila.small, color = c.muted,
             )
@@ -475,8 +476,16 @@ fun HealthScreen(s: UiState) {
         }
     }
     Panel {
-        if (f?.cycles != null) Fact("Cicli di ricarica", "${f.cycles}", "Dopo 500-1000 cicli è normale scendere all'80%")
-        else Fact("Cicli visti da Pila", Fmt.dec(s.cycles), "Un ciclo equivale a una carica da 0 a 100%")
+        val declared = f?.cycles
+        if (declared != null && Analyzer.cyclesCredible(declared, f.ageDays)) {
+            Fact("Cicli dichiarati dal telefono", "$declared", "Dopo 500-1000 cicli è normale scendere all'80%")
+        } else {
+            Fact(
+                "Cicli da quando usi Pila", Fmt.dec(s.cycles),
+                if (declared != null) "Quelli totali non si sanno: il telefono ne dichiara $declared, troppo pochi per la sua età"
+                else "Quelli totali il telefono non li dichiara",
+            )
+        }
         s.live?.let {
             Fact("Temperatura", "${Fmt.dec(it.temp / 10.0)} °C", tempWord(it.temp))
         }

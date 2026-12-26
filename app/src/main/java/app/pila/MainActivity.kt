@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 var settings by rememberSaveable { mutableStateOf(false) }
                 val actions = Actions(::grantUsage, ::allowBackground, ::openApp, vm::select, { settings = true }) { tab = Tab.DRAIN }
                 Shell(s, tab, settings, { tab = it }, { settings = it }, actions) {
-                    SettingsScreen(s, pila.prefs, actions, vm::refresh) {
+                    SettingsScreen(s, pila.prefs, actions, vm::refresh, vm::diagnostics) {
                         lifecycleScope.launch(Dispatchers.IO) { pila.store.clear() }
                     }
                 }

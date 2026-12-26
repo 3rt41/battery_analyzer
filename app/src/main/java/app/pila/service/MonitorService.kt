@@ -23,6 +23,11 @@ import app.pila.MainActivity
 import app.pila.PilaApp
 import app.pila.R
 import app.pila.core.Analyzer
+import app.pila.core.CapacityMeasure
+import app.pila.core.CellLayout
+import app.pila.core.CellScale
+import app.pila.core.Cells
+import app.pila.core.ChargeSession
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
 import app.pila.core.Sample
@@ -39,6 +44,7 @@ class MonitorService : Service() {
     private var last: Sample? = null
     private var fullMah: Double? = null
     private var fullAt = 0L
+    private var fullScale: CellScale? = null
     private var limitNotified = false
     private var heatNotified = false
 
@@ -78,8 +84,7 @@ class MonitorService : Service() {
             val prev = app.store.last()
             // Un riavvio rapido del servizio non interrompe la serie.
             val gap = prev != null && System.currentTimeMillis() - prev.ts > 3 * 60_000
-            checkDualCell()
-            app.battery.read(gap = gap)?.let(::store)
+            app.battery.read(gap = gap)?.let { store(it) }
             schedule()
         }
         val f = IntentFilter().apply {
@@ -100,19 +105,21 @@ class MonitorService : Service() {
 
     /** Tutto gira sul thread del monitor: niente concorrenza da gestire. */
     private fun record(screenOn: Boolean, force: Boolean) {
-        val s = app.battery.read(screenOn) ?: return
+        val raw = app.battery.read(screenOn) ?: return
+        val s = app.battery.scale().apply(raw)
         val p = last
         val changed = p == null || p.level != s.level || p.plugged != s.plugged || p.screenOn != s.screenOn
         if (!force && !changed && s.elapsed - p!!.elapsed < 20_000) return
-        store(s)
-        if (!s.onBattery) checkDualCell()
+        store(raw)
+        if (!s.onBattery && p?.level != s.level) checkCells(lastSession())
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
         if (p == null || p.screenOn != s.screenOn || p.plugged != s.plugged) schedule()
     }
 
-    private fun store(s: Sample) {
-        app.store.add(s)
+    private fun store(raw: Sample) {
+        app.store.add(raw)
+        val s = app.battery.scale().apply(raw)
         last = s
         runCatching { updateStatus(s) }.onFailure { Log.w("Pila", "notifica", it) }
     }
@@ -123,25 +130,42 @@ class MonitorService : Service() {
         if (s.screenOn || !s.onBattery) handler.postDelayed(tick, 30_000)
     }
 
-    /** Alla prima ricarica utile scopre da solo se i watt vanno raddoppiati. */
-    private fun checkDualCell() {
-        if (app.prefs.dualCellDecided || app.battery.phone()?.maybeDualCell != true) return
+    /** Confronta la carica entrata con i punti percentuali saliti, e capisce se il telefono misura una cella o tutte. */
+    private fun checkCells(c: ChargeSession?) {
+        if (c == null) return
+        val prefs = app.prefs
         val design = app.battery.designMah() ?: return
-        val recent = Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 2 * 86_400_000L)
-        val halved = Analyzer.sessions(recent).lastOrNull()?.let { Analyzer.halvedCurrent(it, design) } ?: return
-        app.prefs.dualCell = halved
-        if (halved) app.store.doubleCurrent()
+        val k = app.battery.scale()
+        // Dopo il 95% la corrente cala e il livello corre: confronto poco affidabile.
+        if (c.toLevel > 95 && c.fromLevel > 60) return
+        val current = Cells.ratio(c.currentMah / k.current, c.gained, design)
+        val counter = Cells.ratio(c.addedMah / k.counter, c.gained, design)
+        if (app.battery.series()) {
+            prefs.currentTotal = Cells.alreadyTotal(current, prefs.currentTotal)
+            prefs.counterTotal = Cells.alreadyTotal(counter, prefs.counterTotal)
+        } else if (prefs.cells == CellLayout.AUTO && app.battery.phone()?.maybeDualCell == true) {
+            if (current != null && current in 0.35..0.6) prefs.seriesDetected = true
+        }
     }
 
+    private fun lastSession() =
+        Analyzer.sessions(Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 2 * 86_400_000L)).lastOrNull()
+
     private fun chargeEnded() {
-        val recent = Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 2 * 86_400_000L)
-        val c = Analyzer.sessions(recent).lastOrNull() ?: return
-        c.capacityMah?.let { app.store.addCapacity(c.start, it) }
+        val c = lastSession() ?: return
+        checkCells(c)
+        if (c.gained < 25) return
+        // c è calcolata con la correzione in vigore prima del controllo: si rilegge per tornare ai valori grezzi.
+        val now = lastSession() ?: return
+        val k = app.battery.scale()
+        app.store.addMeasure(CapacityMeasure(now.start, now.gained, now.addedMah / k.counter, now.currentMah / k.current))
     }
 
     private fun full(): Double? {
         val now = System.currentTimeMillis()
-        if (now - fullAt > 6 * 3_600_000L || fullMah == null) {
+        val k = app.battery.scale()
+        if (now - fullAt > 6 * 3_600_000L || fullMah == null || k != fullScale) {
+            fullScale = k
             fullMah = app.health().run { fullMah ?: designMah }
             fullAt = now
         }

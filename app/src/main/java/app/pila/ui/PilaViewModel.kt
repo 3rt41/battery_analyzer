@@ -72,10 +72,14 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     fun select(p: Period) { period.value = p }
     fun refresh() { refresh.value++ }
 
+    suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
+        pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(pila.store.samples()).lastOrNull())
+    }
+
     /** Da tenere attiva solo con l'app visibile. */
     suspend fun live() = withContext(Dispatchers.IO) {
         while (true) {
-            val s = pila.battery.read()
+            val s = pila.battery.read()?.let { pila.battery.scale().apply(it) }
             val plugged = s != null && !s.onBattery
             val full = if (plugged) pila.battery.msToFull() else null
             val offered = if (plugged) pila.battery.offeredWatts() else null
@@ -101,8 +105,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val all = pila.store.samples()
         val usage = pila.usage.granted()
         val facts = pila.battery.facts()
-        val capacities = pila.store.capacities()
-        val health = Analyzer.health(all, capacities.map { it.second }, facts.designMah, facts.officialHealth)
+        val measures = pila.store.measures()
+        val health = Analyzer.health(measures, facts.designMah, facts.officialHealth)
         val full = health.fullMah ?: facts.designMah
         val last = Analyzer.lastDischarge(all) ?: (now..now)
         val precise = if (usage) pila.usage.precise() else null
@@ -142,7 +146,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 offRate = current.stats.offRate ?: week.offRate,
                 timeline = Analyzer.slice(all, now - DAY),
                 sessions = Analyzer.sessions(all).asReversed().take(20),
-                days = days, health = health, capacityTrend = capacities, facts = facts,
+                days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
                 habits = Analyzer.habits(all), cycles = Analyzer.cycles(all),
             )
         }

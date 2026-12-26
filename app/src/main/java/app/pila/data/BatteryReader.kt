@@ -4,17 +4,22 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.telephony.TelephonyManager
-import app.pila.core.Analyzer
+import app.pila.core.CellLayout
+import app.pila.core.CellScale
+import app.pila.core.CapacityMeasure
+import app.pila.core.ChargeSession
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
 import app.pila.core.Sample
+import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -25,6 +30,8 @@ data class BatteryFacts(
     val officialHealth: Int?,
     val condition: Int,
     val phone: PhoneSpec? = null,
+    /** Età minima del telefono, dalle app installate o dall'anno di uscita. */
+    val ageDays: Int? = null,
 )
 
 class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
@@ -34,6 +41,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
 
     private fun intent(): Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
+    /** Lettura grezza, così come la dà il telefono. */
     fun read(screenOn: Boolean = pm.isInteractive, gap: Boolean = false): Sample? {
         val i = intent() ?: return null
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
@@ -49,7 +57,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             elapsed = SystemClock.elapsedRealtime(),
             uptime = SystemClock.uptimeMillis(),
             level = level,
-            chargeUah = if (charge in 1..40_000_000) counter(charge, level) else 0,
+            chargeUah = if (charge in 1..40_000_000) charge else 0,
             currentMa = current(status, screenOn),
             mv = mv,
             temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
@@ -61,15 +69,16 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         )
     }
 
-    /** Sui telefoni a doppia cella il contatore può riguardarne una sola: si decide una volta e non si cambia più idea. */
-    private fun counter(charge: Long, level: Int): Long {
-        if (prefs.halfCounter == null && level >= 20) {
-            val design = designMah()
-            if (design != null && knownPhone != null) {
-                prefs.halfCounter = knownPhone!!.maybeDualCell && Analyzer.halvedCounter(charge, level, design)
-            }
-        }
-        return if (prefs.halfCounter == true) charge * 2 else charge
+    /** Correzione da applicare alle letture, secondo le celle impostate e ciò che le ricariche hanno mostrato. */
+    fun scale(): CellScale {
+        if (!series()) return CellScale()
+        return CellScale(if (prefs.currentTotal) 1 else 2, if (prefs.counterTotal) 1 else 2)
+    }
+
+    fun series(): Boolean = when (prefs.cells) {
+        CellLayout.SERIES -> true
+        CellLayout.SINGLE, CellLayout.PARALLEL -> false
+        CellLayout.AUTO -> knownPhone?.series == true || prefs.seriesDetected
     }
 
     fun designMah(): Double? =
@@ -87,7 +96,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         if (a >= 20_000 && !prefs.microAmps) prefs.microAmps = true
         // A schermo spento pochi mA reali sono poche migliaia di µA: senza conferme non si può distinguere.
         if (!prefs.microAmps && a > 6_000 && !screenOn) return 0
-        val ma = (if (prefs.microAmps) a / 1000.0 else a.toDouble()) * if (prefs.dualCell) 2 else 1
+        val ma = if (prefs.microAmps) a / 1000.0 else a.toDouble()
         return (if (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL) ma else -ma).roundToInt()
     }
 
@@ -107,6 +116,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             officialHealth = officialHealth(),
             condition = i?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0,
             phone = phone(),
+            ageDays = ageDays,
         )
     }
 
@@ -117,6 +127,41 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         val uv = i.getIntExtra("max_charging_voltage", -1)
         if (ua <= 0 || uv <= 0) return null
         return (ua / 1e6 * (uv / 1e6)).takeIf { it in 2.0..300.0 }
+    }
+
+    private val ageDays: Int? by lazy {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        val firstApp = runCatching {
+            ctx.packageManager.getInstalledPackages(0)
+                .filter { (it.applicationInfo?.flags ?: 1) and ApplicationInfo.FLAG_SYSTEM == 0 && it.firstInstallTime > 1_400_000_000_000 }
+                .minOfOrNull { it.firstInstallTime }
+        }.getOrNull()?.let { ((now - it) / day).toInt() }
+        // Dall'uscita si concede un anno: può essere stato comprato dopo.
+        val model = knownPhone?.year?.let { (Calendar.getInstance().get(Calendar.YEAR) - it - 1) * 365 }
+        listOfNotNull(firstApp, model).maxOrNull()?.takeIf { it > 0 }
+    }
+
+    /** Tutto quello che serve per capire da lontano cosa dichiara davvero questo telefono. */
+    fun diagnostics(measures: List<CapacityMeasure>, current: ChargeSession?): String {
+        val i = intent()
+        val k = scale()
+        return buildString {
+            appendLine("Pila, dati tecnici")
+            appendLine("Modello: ${Build.BRAND} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, riconosciuto: ${knownPhone?.name ?: "no"}")
+            appendLine("Livello: ${i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)}%, stato ${i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)}, spina ${i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)}")
+            appendLine("CURRENT_NOW: ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)}")
+            appendLine("CURRENT_AVERAGE: ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)}")
+            appendLine("CHARGE_COUNTER: ${bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)}")
+            appendLine("Tensione: ${i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)}")
+            appendLine("Cicli: ${i?.getIntExtra("android.os.extra.CYCLE_COUNT", -1)}, salute di sistema: ${officialHealth()}")
+            appendLine("Capacità: profilo $profileCapacity, in uso ${designMah()}")
+            appendLine("Celle: ${prefs.cells}, corrente x${k.current}, carica x${k.counter}, unità µA ${prefs.microAmps}")
+            current?.let {
+                appendLine("Ultima ricarica: ${it.fromLevel}-${it.toLevel}%, contatore ${(it.addedMah / k.counter).roundToInt()}, corrente ${(it.currentMah / k.current).roundToInt()}, picco ${it.maxW.roundToInt()} W")
+            }
+            measures.takeLast(5).forEach { appendLine("Misura: ${it.points} punti, contatore ${it.counterMah.roundToInt()}, corrente ${it.currentMah.roundToInt()}") }
+        }
     }
 
     private val knownPhone: PhoneSpec? by lazy {
@@ -132,7 +177,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     fun phone(): PhoneSpec? {
         val w = prefs.maxChargeW
         val k = knownPhone
-        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN, k?.designMah)
+        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN, k?.designMah, k?.series == true, k?.year)
     }
 
     /** BATTERY_PROPERTY_STATE_OF_HEALTH: Android 14+, solo con il permesso della modalità precisa. */

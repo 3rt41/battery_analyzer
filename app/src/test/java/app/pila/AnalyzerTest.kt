@@ -2,7 +2,10 @@ package app.pila
 
 import app.pila.core.Analyzer
 import app.pila.core.BackgroundUse
+import app.pila.core.CapacityMeasure
 import app.pila.core.Cause
+import app.pila.core.CellScale
+import app.pila.core.Cells
 import app.pila.core.ChargeAdvisor
 import app.pila.core.Confidence
 import app.pila.core.DrainStats
@@ -102,22 +105,54 @@ class AnalyzerTest {
         val f = Fake(t0, 20.0).run(5, 5.0, true).run(60, 60.0, false, plugged = 1, watts = { 18.0 }).run(5, 5.0, true)
         val c = Analyzer.sessions(f.out).single()
         assertEquals(18.0, c.avgW, .1); assertEquals(h, c.durationMs)
-        assertEquals(4700.0, c.capacityMah!!, 90.0)
+        assertEquals(4700.0, c.addedMah / c.gained * 100, 90.0)
     }
 
     @Test fun `la capacita non e falsata dal tratto al 100`() {
         val f = Fake(t0, 40.0).run(60, 60.0, false, plugged = 1)
         val last = f.out.last()
         repeat(60) { k -> f.out += last.copy(ts = f.ts + k * 60_000, elapsed = last.elapsed + (k + 1) * 60_000, level = 100, chargeUah = 4_700_000L + k * 5000) }
-        assertEquals(4700.0, Analyzer.sessions(f.out).single().capacityMah!!, 60.0)
+        assertEquals(4700.0, Analyzer.sessions(f.out).single().let { it.addedMah / it.gained * 100 }, 60.0)
     }
 
-    @Test fun `salute`() {
-        val s = Fake(t0, 90.0, full = 4500.0).run(60, 10.0, true).out
-        Analyzer.health(s, emptyList(), 5000.0, null).let { assertEquals(90.0, it.percent!!.toDouble(), 1.0); assertEquals(Confidence.PRELIMINARY, it.confidence) }
-        Analyzer.health(s, listOf(4400.0, 4420.0, 90.0), 5000.0, null).let { assertEquals(88, it.percent); assertEquals(Confidence.GOOD, it.confidence) }
-        assertEquals(93, Analyzer.health(s, emptyList(), 5000.0, 93).percent)
-        assertNull(Analyzer.health(emptyList(), emptyList(), null, null).percent)
+    private fun m(counter: Double, current: Double = counter, points: Int = 50) =
+        CapacityMeasure(0, points, counter * points / 100, current * points / 100)
+
+    @Test fun `salute solo da misure concordi`() {
+        fun h(vararg x: CapacityMeasure) = Analyzer.health(x.toList(), 4800.0, null)
+        h(m(4200.0)).let { assertEquals(88, it.percent); assertEquals(Confidence.PRELIMINARY, it.confidence) }
+        h(m(4200.0), m(4300.0, 4100.0)).let { assertEquals(88, it.percent); assertEquals(Confidence.GOOD, it.confidence) }
+        h(m(4200.0, 0.0)).let { assertEquals(88, it.percent) }
+        // contatore e corrente in disaccordo, o valore impossibile: nessun numero
+        h(m(2976.0, 4200.0)).let { assertNull(it.percent); assertEquals(1, it.rejected) }
+        assertNull(h(m(5900.0)).percent); assertNull(h().percent); assertEquals(0, h().rejected)
+        assertEquals(93, Analyzer.health(emptyList(), 4800.0, 93).percent)
+        assertNull(Analyzer.health(listOf(m(4200.0)), null, null).percent)
+    }
+
+    @Test fun `celle in serie, dal grezzo al totale`() {
+        // Find X5: il telefono vede 2400 mAh e la tensione di una cella
+        val raw = Fake(t0, 20.0, 2100.0).run(60, 60.0, true, plugged = 1, watts = { 30.0 }).out
+        val c = Analyzer.sessions(raw.map(CellScale(2, 2)::apply)).single()
+        assertEquals(60.0, c.maxW, .2)
+        assertEquals(4200.0, c.addedMah / c.gained * 100, 100.0)
+        // tensione dell'intero pacco: i watt sono già giusti e non raddoppiano
+        val pack = raw.first().copy(currentMa = 7000, mv = 8600)
+        assertEquals(pack.watts, CellScale(2, 2).apply(pack).watts, .1)
+        assertEquals(14000, CellScale(2, 2).apply(pack).currentMa)
+        assertEquals(raw.first(), CellScale().apply(raw.first()))
+    }
+
+    @Test fun `riconosce chi dichiara gia il totale`() {
+        assertEquals(false, Cells.alreadyTotal(Cells.ratio(1100.0, 50, 4800.0), false))
+        assertEquals(true, Cells.alreadyTotal(Cells.ratio(2200.0, 50, 4800.0), false))
+        assertEquals(true, Cells.alreadyTotal(.72, true)); assertEquals(false, Cells.alreadyTotal(.72, false))
+        assertNull(Cells.ratio(1100.0, 10, 4800.0))
+    }
+
+    @Test fun `cinque cicli in tre anni non sono credibili`() {
+        assertTrue(!Analyzer.cyclesCredible(5, 1095)); assertTrue(Analyzer.cyclesCredible(312, 1095))
+        assertTrue(Analyzer.cyclesCredible(5, 60)); assertTrue(Analyzer.cyclesCredible(5, null))
     }
 
     @Test fun `ore di schermo spezzate a mezzanotte`() {
@@ -160,14 +195,5 @@ class AnalyzerTest {
         assertEquals("OPPO Find X5 Pro", Phones.find("OPPO", listOf("CPH2305"))!!.name)
         assertEquals(x, Phones.find("OPPO", listOf("?", "OPPO Find X5 5G"))); assertEquals(x, Phones.find("OPPO", listOf("Find X5")))
         assertEquals("SUPERVOOC da 80 W", ChargeAdvisor.advice(x).charger)
-    }
-
-    @Test fun `scopre se la corrente e di una cella sola`() {
-        val f = Fake(t0, 20.0, 4800.0).run(30, 60.0, false, plugged = 1)
-        fun half(s: List<app.pila.core.Sample>) = Analyzer.halvedCurrent(Analyzer.sessions(s).single(), 4800.0)
-        assertEquals(false, half(f.out))
-        assertEquals(true, half(f.out.map { it.copy(currentMa = it.currentMa / 2) }))
-        assertNull(half(f.out.take(6)))
-        assertTrue(Analyzer.halvedCounter(1_104_000, 46, 4800.0)); assertTrue(!Analyzer.halvedCounter(2_050_000, 46, 4800.0))
     }
 }

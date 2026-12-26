@@ -20,7 +20,8 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 | Giudizio | Oltre 15%/h a schermo acceso o 1,5%/h a schermo spento è alto. Conta anche lo scarto dalla propria media (1,6 volte) |
 | Watt | Corrente × tensione alla batteria: circa il 15% in meno di quanto eroga il caricatore |
 | Massimo del telefono | Tabella in `core/Chargers.kt`; per i modelli assenti si inserisce a mano nelle impostazioni |
-| Salute | mAh entrati / punti percentuali saliti, nelle ricariche di almeno 25 punti |
+| Salute | mAh entrati per punto percentuale, nelle ricariche di almeno 25 punti. Contatore di carica e somma della corrente devono concordare entro il 20%, altrimenti nessun numero |
+| Celle | Impostabili: una, due in serie, due in parallelo. In serie le letture grezze si raddoppiano, salvo prova che il telefono dichiari già il totale |
 
 Alcuni telefoni non espongono corrente o contatore di carica: in quel caso mancano i watt o la stima della salute.
 

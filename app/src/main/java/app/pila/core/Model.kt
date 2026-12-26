@@ -96,11 +96,7 @@ data class ChargeSession(
     val currentMah: Double = 0.0,
 ) {
     val durationMs get() = end - start
-    /** Capacità piena dedotta da mAh entrati / punti percentuali saliti. */
-    val capacityMah: Double? get() {
-        val d = toLevel - fromLevel
-        return if (d >= 25 && addedMah > 0) addedMah / d * 100 else null
-    }
+    val gained get() = toLevel - fromLevel
 }
 
 enum class Confidence { NONE, PRELIMINARY, GOOD, OFFICIAL }
@@ -111,6 +107,8 @@ data class Health(
     val designMah: Double?,
     val confidence: Confidence,
     val measures: Int = 0,
+    /** Ricariche scartate perché le misure non tornavano. */
+    val rejected: Int = 0,
 )
 
 data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: Int, val days: Int)

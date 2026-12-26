@@ -10,12 +10,12 @@ import app.pila.data.UsageReader
 
 class PilaApp : Application() {
     val prefs by lazy { Prefs(this) }
-    val store by lazy { Store(this) }
+    val store by lazy { Store(this, prefs, battery::scale) }
     val battery by lazy { BatteryReader(this, prefs) }
     val usage by lazy { UsageReader(this) }
 
     fun health(): Health {
         val f = battery.facts()
-        return Analyzer.health(store.samples(), store.capacities().map { it.second }, f.designMah, f.officialHealth)
+        return Analyzer.health(store.measures(), f.designMah, f.officialHealth)
     }
 }

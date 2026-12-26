@@ -31,7 +31,7 @@ class ScreenshotTest {
     private fun shot(name: String, s: UiState, tab: Tab, dark: Boolean = true, settings: Boolean = false) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, {}) } }
+            PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, { "" }, {}) } }
         }
         rule.mainClock.advanceTimeBy(600)
         val dir = File("build/screens").apply { mkdirs() }
@@ -66,7 +66,7 @@ class ScreenshotTest {
         return UiState(
             now, all.last(), if (charging) 48 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.sessions(all).asReversed(), days,
-            Analyzer.health(all, trend.map { it.second }, 5000.0, null), trend, BatteryFacts(5000.0, 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
+            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS), 1095),
             Habits(2 * h, 9 * h, 4, 21), 3.4,
         )
     }
@@ -80,13 +80,14 @@ class ScreenshotTest {
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
     @Test fun ricaricaIgnota() = shot("3-ricarica-ignota", state(true, true), Tab.CHARGE)
     @Test fun salute() = shot("4-salute", state(false, false), Tab.HEALTH)
+    @Test fun saluteDubbia() = shot("4-salute-dubbia", state(true, false).copy(capacityTrend = emptyList()), Tab.HEALTH)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false), Tab.NOW, settings = true)
 
     private fun first(): UiState {
         val s = Fake(now, 15.0).add(true, w = 0.0).out
         val d = Analyzer.drain(s, null)
         val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
-        return UiState(now, s.last(), access = Access(false, false, false), current = r, selected = r, timeline = s, health = Analyzer.health(s.map { it.copy(chargeUah = 0) }, emptyList(), 5000.0, null))
+        return UiState(now, s.last(), access = Access(false, false, false), current = r, selected = r, timeline = s, health = Analyzer.health(emptyList(), 5000.0, null))
     }
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)

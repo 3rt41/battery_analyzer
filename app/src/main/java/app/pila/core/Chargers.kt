@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 /** Cosa deve parlare il caricatore perché il telefono raggiunga il suo massimo. */
 enum class Protocol { PD, PPS, PPS_21V, SUPERVOOC, HYPERCHARGE, TURBOPOWER, HONOR, FLASHCHARGE, UNKNOWN }
 
-data class PhoneSpec(val name: String, val maxW: Int, val protocol: Protocol, val designMah: Int? = null) {
+data class PhoneSpec(val name: String, val maxW: Int, val protocol: Protocol, val designMah: Int? = null, val series: Boolean = false, val year: Int? = null) {
     /** Le ricariche proprietarie da 65 W in su usano di norma due celle in serie, e il telefono può riferirne una sola. */
     val maybeDualCell get() = maxW >= 65 && protocol !in setOf(Protocol.PD, Protocol.PPS, Protocol.PPS_21V)
 }
@@ -72,9 +72,9 @@ object Phones {
         )
         codes(Protocol.SUPERVOOC, Triple("CPH2449", "OnePlus 11", 100), Triple("CPH2581", "OnePlus 12", 100), Triple("CPH2653", "OnePlus 13", 100))
         // Verificati sulle schede tecniche OPPO.
-        byCode["CPH2307"] = PhoneSpec("OPPO Find X5", 80, Protocol.SUPERVOOC, 4800)
-        byCode["CPH2305"] = PhoneSpec("OPPO Find X5 Pro", 80, Protocol.SUPERVOOC, 5000)
-        byCode["CPH2371"] = PhoneSpec("OPPO Find X5 Lite", 65, Protocol.SUPERVOOC, 4500)
+        byCode["CPH2307"] = PhoneSpec("OPPO Find X5", 80, Protocol.SUPERVOOC, 4800, true, 2022)
+        byCode["CPH2305"] = PhoneSpec("OPPO Find X5 Pro", 80, Protocol.SUPERVOOC, 5000, true, 2022)
+        byCode["CPH2371"] = PhoneSpec("OPPO Find X5 Lite", 65, Protocol.SUPERVOOC, 4500, true, 2022)
         for (c in listOf("CPH2307", "CPH2305", "CPH2371")) byCode.getValue(c).let { byName[key(it.name)] = it }
         names(
             Protocol.PPS, "Pixel",
