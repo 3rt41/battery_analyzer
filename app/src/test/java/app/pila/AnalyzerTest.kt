@@ -10,12 +10,14 @@ import app.pila.core.ChargeAdvisor
 import app.pila.core.Confidence
 import app.pila.core.DrainStats
 import app.pila.core.Fit
+import app.pila.core.History
 import app.pila.core.Level
 import app.pila.core.LevelCheck
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
 import app.pila.core.Span
+import app.pila.core.Verdict
 import app.pila.data.BatteryStatsParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -77,10 +79,43 @@ class AnalyzerTest {
     }
 
     @Test fun `spiega un consumo anomalo a riposo`() {
-        val s = Fake(t0).run(30, 7.0, true).run(480, 4.0, false, awake = .7).add(true).out
-        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), listOf(BackgroundUse("p", "Mappe", serviceMs = 5 * h)))
+        val s = Fake(t0).run(30, 7.0, true).run(480, 4.6, false, awake = .7).add(true).out
+        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), listOf(BackgroundUse("p", "Mappe", serviceMs = 5 * h)), History(offDays = 3))
         assertEquals(Level.SEVERE, v.overall); assertEquals(Level.LOW, v.on)
-        assertEquals(listOf(Cause.AWAKE, Cause.BACKGROUND), v.findings.map { it.cause })
+        assertEquals(listOf(Cause.AWAKE, Cause.BACKGROUND, Cause.HISTORY), v.findings.map { it.cause })
+    }
+
+    @Test fun `mezz'ora a schermo spento non basta per dire eccessivo`() {
+        fun v(minutes: Int, rate: Double) = Fake(t0, 91.0).run(4, 40.0, true).run(minutes, rate, false).add(true).out
+            .let { Analyzer.drain(it, 4700.0) }.let { it to Analyzer.verdict(it, null, emptyList(), emptyList()) }
+        v(35, 7.8).let { (d, x) -> assertEquals(7.8, d.offRate!!, .3); assertEquals(Level.UNKNOWN, x.overall); assertTrue(!Analyzer.standbyAnomaly(d)) }
+        v(125, 7.8).let { (d, x) -> assertEquals(Level.SEVERE, x.off); assertEquals(Level.HIGH, x.overall); assertTrue(Analyzer.standbyAnomaly(d)) }
+        v(180, 2.0).let { (_, x) -> assertEquals(Level.NORMAL, x.overall) }
+        // 3%/h: alto; di giorno non disturba, per una notte intera sì
+        v(180, 3.0).let { (d, x) -> assertEquals(Level.HIGH, x.off); assertTrue(!Analyzer.standbyAnomaly(d)) }
+        v(420, 3.0).let { (d, _) -> assertTrue(Analyzer.standbyAnomaly(d)) }
+    }
+
+    @Test fun `severo solo se si ripete da giorni`() {
+        // [bad] giorni finali a 5%/h di notte, gli altri a 0,7
+        fun days(bad: Int): Verdict {
+            val f = Fake(t0)
+            repeat(7) { k ->
+                f.level = 100.0
+                f.run(120, 10.0, true).run(600, if (k >= 7 - bad) 5.0 else 0.7, false).run(720, 10.0, false, plugged = 1)
+            }
+            f.level = 100.0
+            val end = f.ts
+            return Analyzer.verdict(Analyzer.drain(Analyzer.slice(f.out, end - 86_400_000L), 4700.0), null, emptyList(), emptyList(), Analyzer.history(f.out, end, 4700.0))
+        }
+        days(1).let { assertEquals(Level.SEVERE, it.off); assertEquals(Level.HIGH, it.overall); assertEquals("Per ora è un episodio", it.findings.last().title) }
+        days(4).let { assertEquals(Level.SEVERE, it.overall); assertEquals("Si ripete da giorni", it.findings.last().title) }
+        assertEquals(Level.NORMAL, days(0).overall)
+    }
+
+    @Test fun `contatore gonfiato, vale la percentuale`() {
+        val s = Fake(t0).run(240, 5.0, false).add(true).out.map { it.copy(chargeUah = it.chargeUah * 3 / 2) }
+        assertEquals(5.0, Analyzer.drain(s, 4700.0).offRate!!, .3)
     }
 
     @Test fun `consumo normale non ha cause`() {
@@ -93,7 +128,8 @@ class AnalyzerTest {
         val base = Analyzer.drain(Fake(t0).run(600, 6.0, true).out, 4700.0)
         val now = Analyzer.drain(Fake(t0).run(120, 12.0, true).out, 4700.0)
         val v = Analyzer.verdict(now, base, emptyList(), emptyList())
-        assertEquals(Level.HIGH, v.overall); assertEquals(Cause.BASELINE, v.findings.single().cause)
+        assertEquals(Level.HIGH, v.on); assertEquals(Level.NORMAL, v.overall)
+        assertEquals(listOf(Cause.BASELINE, Cause.HISTORY), v.findings.map { it.cause })
     }
 
     @Test fun `pochi dati, nessun giudizio`() {

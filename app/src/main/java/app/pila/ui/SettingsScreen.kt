@@ -55,7 +55,7 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         }
         Gap(8.dp)
         Toggle("Batteria troppo calda", "Da 45 °C in su", prefs.heatAlert) { prefs.heatAlert = it }
-        Toggle("Consumo anomalo a riposo", "Oltre il 3% all'ora a schermo spento", prefs.drainAlert) { prefs.drainAlert = it }
+        Toggle("Consumo anomalo a riposo", "A schermo spento, solo se si ripete da giorni", prefs.drainAlert) { prefs.drainAlert = it }
     }
     Panel {
         Title("Misure")

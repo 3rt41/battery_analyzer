@@ -28,6 +28,7 @@ import app.pila.core.CellScale
 import app.pila.core.Cells
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
+import app.pila.core.History
 import app.pila.core.LevelCheck
 import app.pila.core.Sample
 
@@ -214,8 +215,8 @@ class MonitorService : Service() {
         val recent = Analyzer.slice(app.store.samples(), now.ts - 16 * 3_600_000L)
         val from = recent.subList(0, recent.lastIndex).indexOfLast { it.screenOn || !it.onBattery } + 1
         val d = Analyzer.drain(recent.subList(from, recent.size), full())
-        val rate = d.offRate ?: return
-        if (d.offMs >= 2 * DrainStats.HOUR && rate > Analyzer.OFF_LIMITS[2]) {
+        // Una pausa storta capita: si disturba solo se succede da giorni.
+        if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, full()).offDays >= History.REPEATED) {
             app.prefs.lastDrainAlert = now.ts
             alert(4, "Consumo anomalo a schermo spento", "${Fmt.dec(d.offPct)}% in ${Fmt.duration(d.offMs)}. Apri Pila per vedere la causa.")
         }

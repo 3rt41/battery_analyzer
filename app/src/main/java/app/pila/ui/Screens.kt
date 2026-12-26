@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.HourglassEmpty
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SignalCellularAlt1Bar
@@ -142,9 +143,11 @@ private fun headline(l: Level) = when (l) {
 }
 
 private fun subline(r: DrainReport) = when {
-    r.verdict.overall == Level.UNKNOWN -> "Serve circa mezz'ora di uso a batteria"
+    r.verdict.overall == Level.UNKNOWN -> NEEDED
     r.verdict.overall >= Level.HIGH && r.verdict.findings.isNotEmpty() -> r.verdict.findings.first().title
     r.verdict.overall >= Level.HIGH -> "Apri per i dettagli"
+    r.verdict.off >= Level.HIGH -> "Un po' alto a schermo spento, per ora è un episodio"
+    r.verdict.on >= Level.HIGH -> "Un po' alto a schermo acceso, per ora è un episodio"
     else -> "Nessuna anomalia"
 }
 
@@ -185,12 +188,12 @@ fun DrainScreen(s: UiState, a: Actions) {
     Panel {
         IconLine(
             l.icon, l.color, headline(r.verdict.overall),
-            if (r.verdict.overall == Level.UNKNOWN) "Serve circa mezz'ora di uso a batteria"
+            if (r.verdict.overall == Level.UNKNOWN) NEEDED
             else "${Fmt.dec(r.stats.totalPct)}% in ${Fmt.duration(r.stats.totalMs)} a batteria",
             style = Pila.title,
         )
-        RateScale("Schermo acceso", c.on, r.stats.onRate, Analyzer.ON_LIMITS)
-        RateScale("Schermo spento", c.off, r.stats.offRate, Analyzer.OFF_LIMITS)
+        RateScale("Schermo acceso", c.on, r.stats.onRate, r.stats.onReady, Analyzer.ON_LIMITS, "mezz'ora")
+        RateScale("Schermo spento", c.off, r.stats.offRate, r.stats.offReady, Analyzer.OFF_LIMITS, "2 ore")
     }
     if (r.verdict.findings.isNotEmpty()) Panel {
         Title(if (r.verdict.overall >= Level.HIGH) "Perché" else "Da tenere d'occhio")
@@ -226,15 +229,18 @@ fun DrainScreen(s: UiState, a: Actions) {
     }
 }
 
+private const val NEEDED = "Serve mezz'ora a schermo acceso o 2 ore a schermo spento"
+
 @Composable
-private fun RateScale(label: String, color: Color, rate: Double?, limits: DoubleArray) {
+private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean, limits: DoubleArray, needed: String) {
     val c = Pila.colors
     Row(Modifier.padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Dot(color)
         Text(label, Modifier.weight(1f), style = Pila.body, color = c.ink)
-        Text(if (rate != null) "${Fmt.dec(rate)}% all'ora" else "in misura", style = Pila.strong, color = if (rate != null) c.ink else c.muted)
+        Text(if (rate != null) "${Fmt.dec(rate)}% all'ora" else "in misura", style = Pila.strong, color = if (rate != null && ready) c.ink else c.muted)
     }
-    if (rate != null) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
+    if (rate != null && !ready) Text("Presto per giudicare: serve almeno $needed", style = Pila.small, color = c.muted)
+    if (rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
 }
 
 private fun causeIcon(f: Finding) = when (f.cause) {
@@ -245,6 +251,7 @@ private fun causeIcon(f: Finding) = when (f.cause) {
     Cause.BACKGROUND -> Icons.Rounded.Sync
     Cause.HEAT -> Icons.Rounded.Thermostat
     Cause.BASELINE -> Icons.AutoMirrored.Rounded.TrendingUp
+    Cause.HISTORY -> Icons.Rounded.HourglassEmpty
 }
 
 @Composable

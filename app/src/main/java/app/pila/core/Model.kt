@@ -47,6 +47,9 @@ data class DrainStats(
     val totalMs get() = onMs + offMs
     val onRate get() = rate(onPct, onMs, MIN_ON)
     val offRate get() = rate(offPct, offMs, MIN_OFF)
+    /** Abbastanza dati per un giudizio: su tempi brevi basta uno scatto del livello per falsare il ritmo. */
+    val onReady get() = onMs >= JUDGE_ON
+    val offReady get() = offMs >= JUDGE_OFF
     val mixedRate get() = if (totalMs < MIN_OFF || totalPct < 1) null else totalPct / (totalMs / HOUR)
     val awakeOffShare get() = if (offMs < HOUR) null else awakeOffMs.toDouble() / offMs
 
@@ -56,12 +59,23 @@ data class DrainStats(
         const val HOUR = 3_600_000.0
         const val MIN_ON = 10 * 60_000L
         const val MIN_OFF = 30 * 60_000L
+        const val JUDGE_ON = 30 * 60_000L
+        const val JUDGE_OFF = 2 * 3_600_000L
     }
 }
 
 enum class Level { UNKNOWN, LOW, NORMAL, HIGH, SEVERE }
 
-enum class Cause { AWAKE, SIGNAL, BRIGHTNESS, APP, BACKGROUND, HEAT, BASELINE }
+enum class Cause { AWAKE, SIGNAL, BRIGHTNESS, APP, BACKGROUND, HEAT, BASELINE, HISTORY }
+
+/** Giorni con consumo sopra la norma tra gli ultimi [DAYS]. */
+data class History(val onDays: Int = 0, val offDays: Int = 0) {
+    companion object {
+        const val DAYS = 7
+        const val REPEATED = 3
+        const val DAY = 86_400_000L
+    }
+}
 
 data class Finding(val cause: Cause, val title: String, val detail: String, val pkg: String? = null)
 

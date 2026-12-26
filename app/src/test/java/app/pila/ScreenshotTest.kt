@@ -93,6 +93,13 @@ class ScreenshotTest {
         val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
         return UiState(now, s.last(), access = Access(false, false, false), current = r, selected = r, timeline = s, health = Analyzer.health(emptyList(), 5000.0, null))
     }
+    /** Appena staccato dal caricatore: ritmo alto, ma troppo presto per giudicare. */
+    @Test fun consumiPresto() {
+        val all = Fake(now - 39 * 60_000, 91.0).run(4, 40.0, true).run(35, 7.8, false).add(true).out
+        val d = Analyzer.drain(all, 4700.0)
+        val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
+        shot("2-consumi-presto", first().copy(live = all.last(), access = Access(true, true, false), current = r, selected = r, timeline = all), Tab.DRAIN)
+    }
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)
     @Test fun primoAvvioRicarica() = shot("0-primo-avvio-ricarica", first(), Tab.CHARGE)

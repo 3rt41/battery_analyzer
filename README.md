@@ -17,7 +17,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 | Consumo a schermo acceso/spento | Letture a ogni cambio di livello, schermo o spina, e ogni 30 s a schermo acceso o in carica. Nessun wakelock |
 | Consumo per app a schermo | Consumo misurato in ogni intervallo, assegnato all'app in primo piano |
 | App in background | Indizi (servizi attivi, traffico di rete); con la modalità precisa, i mAh calcolati da Android |
-| Giudizio | Oltre 15%/h a schermo acceso o 1,5%/h a schermo spento è alto. Conta anche lo scarto dalla propria media (1,6 volte) |
+| Giudizio | Oltre 15%/h a schermo acceso o 2,5%/h a schermo spento è alto, oltre 25 e 4 eccessivo. Serve almeno mezz'ora a schermo acceso o 2 ore a schermo spento. Il giudizio complessivo e gli avvisi sono severi solo se succede in almeno 3 degli ultimi 7 giorni. Conta anche lo scarto dalla propria media (1,6 volte) |
 | Watt | Corrente × tensione alla batteria: circa il 15% in meno di quanto eroga il caricatore |
 | Massimo del telefono | Tabella in `core/Chargers.kt`; per i modelli assenti si inserisce a mano nelle impostazioni |
 | Salute | mAh entrati per punto percentuale, nelle ricariche di almeno 25 punti. Contatore di carica e somma della corrente devono concordare entro il 20%, altrimenti nessun numero |

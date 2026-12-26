@@ -9,9 +9,12 @@ import kotlin.math.roundToInt
 
 /** Tutti i calcoli, senza dipendenze Android. I campioni sono sempre in ordine di tempo. */
 object Analyzer {
-    /** Soglie in %/h: sotto la prima è contenuto, poi normale, alto, eccessivo. */
-    val ON_LIMITS = doubleArrayOf(8.0, 15.0, 22.0)
-    val OFF_LIMITS = doubleArrayOf(0.6, 1.5, 3.0)
+    /**
+     * Soglie in %/h: sotto la prima è contenuto, poi normale, alto, eccessivo. Vengono da ciò che riportano guide e
+     * utenti: a riposo 0,5-1 di notte e fino a 2-3 di giorno, anomalo oltre 3-4; in uso 8-15, fino a 25 con giochi e video.
+     */
+    val ON_LIMITS = doubleArrayOf(8.0, 15.0, 25.0)
+    val OFF_LIMITS = doubleArrayOf(1.0, 2.5, 4.0)
     private const val HOUR = DrainStats.HOUR
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
@@ -73,7 +76,8 @@ object Analyzer {
             }
         }
         val pct = mah / fullMah * 100
-        return if (levels < 3) mah > 0 && abs(pct - levels) <= 2 else pct / levels in 0.6..1.6
+        // Se si allontana dalla percentuale che l'utente vede scendere, vale la percentuale.
+        return mah > 0 && abs(pct - levels) <= max(2.0, levels * 0.25)
     }
 
     private fun drop(a: Sample, b: Sample, fullMah: Double?, counter: Boolean): Double =
@@ -153,6 +157,7 @@ object Analyzer {
         baseline: DrainStats?,
         apps: List<AppDrain>,
         background: List<BackgroundUse>,
+        history: History = History(),
     ): Verdict {
         val out = ArrayList<Finding>()
 
@@ -170,8 +175,9 @@ object Analyzer {
         }
         val baseOn = baseline?.takeIf { it.onMs >= 3 * HOUR }?.onRate
         val baseOff = baseline?.takeIf { it.offMs >= 12 * HOUR }?.offRate
-        val on = judge(d.onRate, baseOn, ON_LIMITS, "a schermo acceso")
-        val off = judge(d.offRate, baseOff, OFF_LIMITS, "a schermo spento")
+        // Finché i dati sono pochi il ritmo si mostra, ma non si giudica.
+        val on = judge(d.onRate.takeIf { d.onReady }, baseOn, ON_LIMITS, "a schermo acceso")
+        val off = judge(d.offRate.takeIf { d.offReady }, baseOff, OFF_LIMITS, "a schermo spento")
 
         if (off >= Level.HIGH) {
             d.awakeOffShare?.takeIf { it >= 0.35 }?.let {
@@ -221,8 +227,34 @@ object Analyzer {
             if (d.onPct >= 2 || off == Level.UNKNOWN) on else Level.UNKNOWN,
             if (d.offPct >= 2 || on == Level.UNKNOWN) off else Level.UNKNOWN,
         ).let { if (it == Level.UNKNOWN) maxOf(minOf(on, Level.NORMAL), minOf(off, Level.NORMAL)) else it }
-        // La causa concreta prima del confronto con la media.
-        return Verdict(overall, on, off, out.sortedBy { it.cause == Cause.BASELINE })
+        if (overall < Level.HIGH) return Verdict(overall, on, off, out.sortedBy { it.cause == Cause.BASELINE })
+
+        // I ritmi restano quelli misurati; il giudizio è severo solo se il problema si ripete da giorni.
+        val days = max(if (on >= Level.HIGH) history.onDays else 0, if (off >= Level.HIGH) history.offDays else 0)
+        val repeated = days >= History.REPEATED
+        out += if (repeated) Finding(Cause.HISTORY, "Si ripete da giorni", "Consumo sopra la norma in $days degli ultimi ${History.DAYS} giorni")
+        else Finding(Cause.HISTORY, "Per ora è un episodio", "Se si ripete per almeno ${History.REPEATED} giorni in una settimana te lo segnalo come problema")
+        val judged = if (repeated) overall else if (overall == Level.SEVERE) Level.HIGH else Level.NORMAL
+        // La causa concreta prima del confronto con la media e con lo storico.
+        return Verdict(judged, on, off, out.sortedBy { when (it.cause) { Cause.HISTORY -> 2; Cause.BASELINE -> 1; else -> 0 } })
+    }
+
+    /** Quanti degli ultimi giorni, fino a [until], hanno avuto un consumo sopra la norma misurato abbastanza a lungo. */
+    fun history(s: List<Sample>, until: Long, fullMah: Double?): History {
+        var on = 0; var off = 0
+        repeat(History.DAYS) { k ->
+            val end = until - k * History.DAY
+            val d = drain(slice(s, end - History.DAY, end), fullMah)
+            if (d.onReady && classify(d.onRate, ON_LIMITS) >= Level.HIGH) on++
+            if (d.offReady && classify(d.offRate, OFF_LIMITS) >= Level.HIGH) off++
+        }
+        return History(on, off)
+    }
+
+    /** Una pausa a schermo spento da segnalare: ritmo eccessivo, o anche solo alto se dura quanto una notte. */
+    fun standbyAnomaly(d: DrainStats): Boolean {
+        val rate = d.offRate ?: return false
+        return d.offReady && rate > OFF_LIMITS[2] || d.offMs >= 6 * HOUR && rate > OFF_LIMITS[1]
     }
 
     private fun backgroundFinding(b: BackgroundUse): Finding {

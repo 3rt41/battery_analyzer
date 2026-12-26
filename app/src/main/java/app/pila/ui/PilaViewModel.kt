@@ -128,7 +128,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             // I conti di Android partono dall'ultima carica completa: valgono solo per la scarica in corso.
             val official = precise?.takeIf { from == last.first }
             val bg = official ?: if (t != null) pila.usage.background(from, to, t.serviceMs) else emptyList()
-            return DrainReport(stats, Analyzer.verdict(stats, base, apps, bg), apps, bg)
+            return DrainReport(stats, Analyzer.verdict(stats, base, apps, bg, Analyzer.history(all, to, full)), apps, bg)
         }
 
         val current = report(last.first, last.last)
