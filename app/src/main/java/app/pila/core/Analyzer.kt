@@ -16,6 +16,8 @@ object Analyzer {
     val ON_LIMITS = doubleArrayOf(8.0, 15.0, 25.0)
     val OFF_LIMITS = doubleArrayOf(1.0, 2.5, 4.0)
     private const val HOUR = DrainStats.HOUR
+    private const val TICK = 30_000L
+    private const val SILENCE = 180_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
         for (i in 1 until s.size) {
@@ -368,6 +370,36 @@ object Analyzer {
             val b = c.timeInMillis
             DayScreen(a, spans.sumOf { max(0L, min(it.last, b) - max(it.first, a)) })
         }
+    }
+
+    /**
+     * A schermo acceso si legge ogni 30 secondi: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha
+     * congelato l'app, prima di dirci che lo schermo si spegneva. Quel tempo non è schermo acceso.
+     */
+    fun repair(s: List<Sample>): List<Sample> {
+        val out = ArrayList<Sample>(s.size)
+        for (i in s.indices) {
+            val a = s[i]
+            out += a
+            val b = s.getOrNull(i + 1) ?: break
+            if (!a.screenOn || b.gap || b.elapsed - a.elapsed <= SILENCE || b.ts - a.ts <= SILENCE) continue
+            out += a.copy(ts = a.ts + TICK, elapsed = a.elapsed + TICK, uptime = min(a.uptime + TICK, b.uptime), screenOn = false)
+        }
+        return out
+    }
+
+    /** Schermo acceso in ogni ora dell'orologio tra [from] e [to]; la prima e l'ultima possono essere parziali. */
+    fun screenByHour(spans: List<LongRange>, from: Long, to: Long, tz: TimeZone = TimeZone.getDefault()): List<HourScreen> {
+        val hour = 3_600_000L
+        val shift = tz.getOffset(to) % hour
+        var a = (from + shift) / hour * hour - shift
+        val out = ArrayList<HourScreen>()
+        while (a < to) {
+            val lo = max(a, from); val hi = min(a + hour, to)
+            out += HourScreen(a, spans.sumOf { max(0L, min(it.last, hi) - max(it.first, lo)) })
+            a += hour
+        }
+        return out
     }
 
     fun screenSpans(s: List<Sample>): List<LongRange> {

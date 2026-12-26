@@ -116,10 +116,20 @@ fun NowScreen(s: UiState, a: Actions) {
     if (s.timeline.size > 1) Panel {
         Title("Ultime 24 ore")
         TimeChart(
-            s.timeline.map { Point(it.ts, it.level.toDouble(), it.screenOn, it.gap) }, s.now - 86_400_000, s.now, 100.0, "%",
-            { "${Fmt.time(it.ts)}: ${it.y.roundToInt()}%, schermo ${if (it.lit) "acceso" else "spento"}" },
-            "Livello della batteria; in ambra lo schermo acceso", "Grafico del livello nelle ultime 24 ore", strip = true,
+            s.timeline.map { Point(it.ts, it.level.toDouble(), it.gap) }, s.now - 86_400_000, s.now, 100.0, "%",
+            { p ->
+                "${Fmt.time(p.ts)}: ${p.y.roundToInt()}%" + (s.hours.lastOrNull { it.start <= p.ts }
+                    ?.let { ". Schermo ${Fmt.duration(it.ms)} tra le ${Fmt.time(it.start)} e le ${Fmt.time(it.start + 3_600_000)}" } ?: "")
+            },
+            "Schermo acceso ${Fmt.duration(s.hours.sumOf { it.ms })} in tutto", "Grafico del livello nelle ultime 24 ore, con i minuti di schermo di ogni ora",
+            hours = s.hours, height = 180.dp,
         )
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(Pila.colors.energy)
+            Text("Batteria", Modifier.padding(end = 12.dp), style = Pila.small, color = Pila.colors.muted)
+            Dot(Pila.colors.on)
+            Text("Schermo, minuti per ora", style = Pila.small, color = Pila.colors.muted)
+        }
     }
 }
 

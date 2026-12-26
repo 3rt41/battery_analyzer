@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import app.pila.core.DayScreen
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
+import app.pila.core.HourScreen
 import app.pila.core.Level
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -143,9 +144,8 @@ fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content
     }
 }
 
-/** Quota di batteria usata a schermo acceso e spento. */
 @Composable
-fun SplitBar(on: Double, off: Double) {
+private fun SplitBar(on: Double, off: Double) {
     val total = on + off
     val c = Pila.colors
     if (total <= 0) {
@@ -160,10 +160,21 @@ fun SplitBar(on: Double, off: Double) {
 
 @Composable
 fun ScreenSplit(d: DrainStats) {
-    SplitBar(d.onPct, d.offPct)
+    // Due barre: poco tempo a schermo acceso può valere gran parte della batteria.
+    SplitRow("Tempo", d.onMs.toDouble(), d.offMs.toDouble())
+    Gap(12.dp)
+    SplitRow("Batteria", d.onPct, d.offPct)
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Half("Schermo acceso", Pila.colors.on, d.onMs, d.onPct, d.onRate, Modifier.weight(1f))
         Half("Schermo spento", Pila.colors.off, d.offMs, d.offPct, d.offRate, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SplitRow(label: String, on: Double, off: Double) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(72.dp), style = Pila.small, color = Pila.colors.muted)
+        SplitBar(on, off)
     }
 }
 
@@ -215,9 +226,9 @@ fun Scale(value: Double, limits: DoubleArray, labels: List<String>, colors: List
     }
 }
 
-data class Point(val ts: Long, val y: Double, val lit: Boolean = false, val gap: Boolean = false)
+data class Point(val ts: Long, val y: Double, val gap: Boolean = false)
 
-/** Linea nel tempo; scorrendo col dito si legge ogni punto. [strip] disegna sotto le fasce a schermo acceso. */
+/** Linea nel tempo; scorrendo col dito si legge ogni punto. [hours] aggiunge sotto una barra per ora con i minuti di schermo acceso. */
 @Composable
 fun TimeChart(
     points: List<Point>,
@@ -228,7 +239,7 @@ fun TimeChart(
     describe: (Point) -> String,
     idle: String,
     summary: String,
-    strip: Boolean = false,
+    hours: List<HourScreen> = emptyList(),
     height: Dp = 150.dp,
 ) {
     val c = Pila.colors
@@ -257,7 +268,7 @@ fun TimeChart(
             },
         ) {
             val left = 36.dp.toPx()
-            val bottom = 20.dp.toPx() + if (strip) 14.dp.toPx() else 0f
+            val bottom = 20.dp.toPx() + if (hours.isNotEmpty()) 44.dp.toPx() else 0f
             val top = 8.dp.toPx()
             val h = size.height - bottom - top
             val w = size.width - left
@@ -271,13 +282,16 @@ fun TimeChart(
                 drawText(t, topLeft = Offset(0f, y(v) - t.size.height / 2))
             }
             line(points, ::x, ::y, y(0.0), c.energy)
-            if (strip) {
-                val sy = top + h + 8.dp.toPx()
-                drawRoundRect(c.raised, Offset(left, sy), Size(w, 6.dp.toPx()), CornerRadius(3.dp.toPx()))
-                for (i in 1 until points.size) if (points[i - 1].lit && !points[i].gap) {
-                    val a = x(points[i - 1].ts)
-                    drawRect(c.on, Offset(a, sy), Size(max(1.dp.toPx(), x(points[i].ts) - a), 6.dp.toPx()))
-                }
+            // Ogni colonna è un'ora e l'ambra la riempie in proporzione: niente larghezze minime che gonfiano i tocchi brevi.
+            val band = 32.dp.toPx()
+            val sy = top + h + 8.dp.toPx()
+            hours.forEach { b ->
+                val a = max(left, x(b.start)) + 1.dp.toPx()
+                val z = minOf(size.width, x(b.start + 3_600_000L)) - 1.dp.toPx()
+                if (z <= a) return@forEach
+                drawRect(c.raised, Offset(a, sy), Size(z - a, band))
+                val fill = band * (b.ms / 3_600_000f).coerceIn(0f, 1f)
+                drawRect(c.on, Offset(a, sy + band - fill), Size(z - a, fill))
             }
             for (k in 0..3) {
                 val t = measurer.measure(Fmt.time(from + (span * k / 3).toLong()), axis)

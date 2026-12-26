@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import app.pila.core.Analyzer
 import app.pila.core.CapacityMeasure
 import app.pila.core.CellScale
 import app.pila.core.Sample
@@ -82,7 +83,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
     }
 
     @Synchronized
-    fun samples(): List<Sample> { load(); return ArrayList(cache) }
+    fun samples(): List<Sample> { load(); return Analyzer.repair(cache) }
 
     @Synchronized
     fun last(): Sample? { load(); return cache.lastOrNull() }

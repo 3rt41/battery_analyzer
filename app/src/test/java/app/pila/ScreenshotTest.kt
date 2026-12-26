@@ -65,10 +65,10 @@ class ScreenshotTest {
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
-            d.mixedRate, d.onRate, d.offRate, all, Analyzer.sessions(all).asReversed(), null, days,
+            d.mixedRate, d.onRate, d.offRate, all, Analyzer.screenByHour(Analyzer.screenSpans(all), now - 24 * h, now), Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS), 1095),
             Habits(2 * h, 9 * h, 4, 21), 3.4,
-        ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0)        )
+        ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)

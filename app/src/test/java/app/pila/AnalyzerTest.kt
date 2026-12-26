@@ -113,6 +113,27 @@ class AnalyzerTest {
         assertEquals(Level.NORMAL, days(0).overall)
     }
 
+    @Test fun `schermo ora per ora, i tocchi brevi restano brevi`() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val from = t0 / h * h + h / 2 // mezza ora: prima e ultima colonna parziali
+        val wakes = (0 until 12).map { from + h / 2 + it * 300_000L }.map { it..it + 5_000 }
+        val b = Analyzer.screenByHour(wakes + listOf(from + 2 * h..from + 3 * h), from, from + 4 * h, utc)
+        assertEquals(5, b.size); assertEquals(0L, b[0].ms); assertEquals(60_000L, b[1].ms)
+        assertEquals(h / 2, b[2].ms); assertEquals(h / 2, b[3].ms); assertEquals(0L, b[4].ms)
+        assertEquals(b[0].start % h, 0L)
+    }
+
+    @Test fun `il silenzio a schermo acceso non conta come schermo`() {
+        val f = Fake(t0).run(10, 10.0, true)
+        f.ts += 2 * h; f.add(true).run(5, 10.0, true)
+        assertTrue(Analyzer.drain(f.out, null).onMs > 2 * h)
+        val fixed = Analyzer.repair(f.out)
+        assertTrue(Analyzer.drain(fixed, null).onMs < 20 * 60_000)
+        assertTrue(Analyzer.drain(fixed, null).offMs > 2 * h - 60_000)
+        val normal = Fake(t0).run(60, 10.0, true).run(60, 1.0, false).out
+        assertEquals(normal, Analyzer.repair(normal))
+    }
+
     @Test fun `contatore gonfiato, vale la percentuale`() {
         val s = Fake(t0).run(240, 5.0, false).add(true).out.map { it.copy(chargeUah = it.chargeUah * 3 / 2) }
         assertEquals(5.0, Analyzer.drain(s, 4700.0).offRate!!, .3)

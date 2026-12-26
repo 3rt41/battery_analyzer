@@ -12,6 +12,7 @@ import app.pila.core.DayScreen
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
+import app.pila.core.HourScreen
 import app.pila.core.LevelCheck
 import app.pila.core.Sample
 import app.pila.core.Verdict
@@ -52,6 +53,8 @@ data class UiState(
     val onRate: Double? = null,
     val offRate: Double? = null,
     val timeline: List<Sample> = emptyList(),
+    /** Schermo acceso ora per ora, nelle stesse 24 ore di [timeline]. */
+    val hours: List<HourScreen> = emptyList(),
     val sessions: List<ChargeSession> = emptyList(),
     /** Riguarda l'ultima ricarica, in corso o conclusa. */
     val check: LevelCheck? = null,
@@ -142,6 +145,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val own = Analyzer.screenByDay(Analyzer.screenSpans(all), now, 7)
         val sys = if (usage) Analyzer.screenByDay(pila.usage.timeline(now - 7 * DAY, now).screen, now, 7) else own
         val days = own.zip(sys) { a, b -> if (a.ms >= b.ms) a else b }
+        val today = (if (usage) pila.usage.timeline(now - DAY, now).screen else emptyList())
+            .ifEmpty { Analyzer.screenSpans(Analyzer.slice(all, now - DAY)) }
         val access = Access(
             usage, pila.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pila.packageName),
             pila.usage.preciseGranted(),
@@ -152,7 +157,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 mixedRate = current.stats.mixedRate ?: week.mixedRate,
                 onRate = current.stats.onRate ?: week.onRate,
                 offRate = current.stats.offRate ?: week.offRate,
-                timeline = Analyzer.slice(all, now - DAY),
+                timeline = Analyzer.slice(all, now - DAY), hours = Analyzer.screenByHour(today, now - DAY, now),
                 check = full?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) },
                 sessions = Analyzer.sessions(all).asReversed().take(20),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,

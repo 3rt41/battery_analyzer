@@ -128,3 +128,6 @@ data class Health(
 data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: Int, val days: Int)
 
 data class DayScreen(val dayStart: Long, val ms: Long)
+
+/** Millisecondi di schermo acceso nell'ora che comincia a [start]. */
+data class HourScreen(val start: Long, val ms: Long)
