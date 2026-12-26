@@ -44,11 +44,11 @@ class ScreenshotTest {
     private fun state(bad: Boolean, charging: Boolean): UiState {
         val off = if (bad) 4.1 else 0.6
         val f = Fake(now - 24 * h, 62.0).run(180, 12.0, true).run(60, 1.0, false)
-            .run(100, 38.0, false, plugged = 1, temp = 345, watts = { l -> if (l < 55) 27.0 else maxOf(4.0, 27 - (l - 55) * .5) })
+            .run(30, 126.0, false, plugged = 1, temp = 345, watts = { l -> 26.0 - (l - 25) * .09 })
         f.run(420, off, false, awake = if (bad) .68 else .08).run(50, 11.0, true).run(150, off, false).run(75, 9.0, true)
             .run(120, off, false).run(45, 14.0, true).run(100, off, false).run(30, 10.0, true)
-        while (f.ts < now - (if (charging) 25 * 60_000 else 0)) f.run(10, off, false)
-        if (charging) f.run(25, 52.0, true, plugged = 1, temp = 352, watts = { l -> 24.6 - (l % 7) * .4 })
+        while (f.ts < now - (if (charging) 15 * 60_000 else 0)) f.run(10, off, false)
+        if (charging) f.run(15, 128.0, true, plugged = 1, temp = 352, watts = { l -> 24.6 - (l % 7) * .2 })
         f.add(true, plugged = if (charging) 1 else 0, w = if (charging) 23.8 else 1.9)
         val all = f.out
         val r = Analyzer.lastDischarge(all)!!
@@ -64,11 +64,11 @@ class ScreenshotTest {
         val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
-            now, all.last(), if (charging) 48 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
-            d.mixedRate, d.onRate, d.offRate, all, Analyzer.sessions(all).asReversed(), days,
+            now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
+            d.mixedRate, d.onRate, d.offRate, all, Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS), 1095),
             Habits(2 * h, 9 * h, 4, 21), 3.4,
-        )
+        ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0)        )
     }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)
@@ -79,6 +79,10 @@ class ScreenshotTest {
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
     @Test fun ricaricaIgnota() = shot("3-ricarica-ignota", state(true, true), Tab.CHARGE)
+    @Test fun ricaricaStimata() = shot("3-ricarica-stimata", state(false, true).let { s ->
+        s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
+    }, Tab.CHARGE)
+    @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun salute() = shot("4-salute", state(false, false), Tab.HEALTH)
     @Test fun saluteDubbia() = shot("4-salute-dubbia", state(true, false).copy(capacityTrend = emptyList()), Tab.HEALTH)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false), Tab.NOW, settings = true)

@@ -172,19 +172,13 @@ private fun NumberField(label: String, hint: String, help: String, initial: Int,
 }
 
 private fun cellsNote(cells: CellLayout, phone: PhoneSpec?, prefs: Prefs): String {
-    val series = cells == CellLayout.SERIES || (cells == CellLayout.AUTO && (phone?.series == true || prefs.seriesDetected))
-    val what = when {
-        cells == CellLayout.AUTO && series -> "Rilevate due celle in serie. "
-        cells == CellLayout.AUTO -> "Nessuna correzione, salvo che le ricariche mostrino letture dimezzate."
-        cells == CellLayout.SINGLE -> "Le letture valgono così come sono."
-        cells == CellLayout.PARALLEL -> "In parallelo le correnti si sommano già: nessuna correzione."
-        else -> ""
-    }
-    if (!series) return what
-    return what + when {
-        prefs.currentTotal && prefs.counterTotal -> "Le ricariche mostrano che il telefono dichiara già il totale: nessuna correzione."
-        prefs.currentTotal -> "Carica residua raddoppiata; la corrente il telefono la dichiara già totale."
-        prefs.counterTotal -> "Corrente e watt raddoppiati; la carica residua il telefono la dichiara già totale."
-        else -> "Corrente, watt e capacità sono calcolati su entrambe le celle."
+    val series = cells == CellLayout.SERIES || (cells == CellLayout.AUTO && phone?.series == true)
+    val measured = prefs.currentFactor
+    return when {
+        measured == 2 -> "Verificato in ricarica: il telefono misura una cella sola, quindi Pila raddoppia i watt."
+        measured == 1 && series -> "Verificato in ricarica: il telefono dichiara già il totale delle due celle, quindi Pila non raddoppia."
+        measured == 1 -> "Verificato in ricarica: le letture riguardano già tutta la batteria."
+        series -> "Due celle in serie: Pila raddoppia le letture, e alla prossima ricarica verifica che sia giusto."
+        else -> "Nessuna correzione. Alla prossima ricarica Pila verifica che sia giusto."
     }
 }

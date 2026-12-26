@@ -9,6 +9,7 @@ object Fmt {
     private val it = Locale.ITALY
 
     fun dec(v: Double): String = String.format(it, "%.1f", v)
+    fun dec2(v: Double): String = String.format(it, "%.2f", v)
     fun int(v: Double): String = String.format(it, "%,d", v.roundToInt())
 
     fun watts(v: Double): String = if (v >= 100) int(v) else dec(v)

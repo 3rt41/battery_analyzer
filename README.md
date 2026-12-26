@@ -21,7 +21,8 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 | Watt | Corrente × tensione alla batteria: circa il 15% in meno di quanto eroga il caricatore |
 | Massimo del telefono | Tabella in `core/Chargers.kt`; per i modelli assenti si inserisce a mano nelle impostazioni |
 | Salute | mAh entrati per punto percentuale, nelle ricariche di almeno 25 punti. Contatore di carica e somma della corrente devono concordare entro il 20%, altrimenti nessun numero |
-| Celle | Impostabili: una, due in serie, due in parallelo. In serie le letture grezze si raddoppiano, salvo prova che il telefono dichiari già il totale |
+| Celle | Impostabili: una, due in serie, due in parallelo. In serie le letture grezze si raddoppiano |
+| Verifica dei watt | Dopo 8 punti di ricarica la corrente si confronta con la salita del livello: Pila corregge il raddoppio da sola e, se i conti non tornano, usa i watt dedotti dal livello |
 
 Alcuni telefoni non espongono corrente o contatore di carica: in quel caso mancano i watt o la stima della salute.
 

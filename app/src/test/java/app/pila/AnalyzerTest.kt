@@ -11,6 +11,7 @@ import app.pila.core.Confidence
 import app.pila.core.DrainStats
 import app.pila.core.Fit
 import app.pila.core.Level
+import app.pila.core.LevelCheck
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
@@ -143,11 +144,38 @@ class AnalyzerTest {
         assertEquals(raw.first(), CellScale().apply(raw.first()))
     }
 
-    @Test fun `riconosce chi dichiara gia il totale`() {
-        assertEquals(false, Cells.alreadyTotal(Cells.ratio(1100.0, 50, 4800.0), false))
-        assertEquals(true, Cells.alreadyTotal(Cells.ratio(2200.0, 50, 4800.0), false))
-        assertEquals(true, Cells.alreadyTotal(.72, true)); assertEquals(false, Cells.alreadyTotal(.72, false))
-        assertNull(Cells.ratio(1100.0, 10, 4800.0))
+    private fun check(s: List<app.pila.core.Sample>, k: CellScale = CellScale()) =
+        LevelCheck.of(LevelCheck.lastCharge(s.map(k::apply)), 4800.0)
+
+    /** Ricarica vera a 3 punti al minuto, circa 33 W; [share] è la quota dichiarata dal telefono. */
+    private fun fast(share: Double, minutes: Int = 15) = Fake(t0, 20.0, 4800.0).run(5, 5.0, true)
+        .also { it.level = 20.0 }.run(minutes, 180.0, false, plugged = 1, watts = { l -> 1.8 * 4800 / 1000 * (3.7 + l.toInt() * .006) * share }).out
+
+    @Test fun `scopre da solo i watt dimezzati`() {
+        val c = check(fast(.5))!!
+        assertTrue(c.ready); assertEquals(33.5, c.levelW, 1.5); assertEquals(.5, c.currentRatio!!, .03); assertEquals(false, c.sensorOk)
+        assertEquals(2, Cells.factor(c.currentRatio, 1))
+        val fixed = check(fast(.5), CellScale(2, 1))!!
+        assertEquals(true, fixed.sensorOk); assertEquals(fixed.levelW, fixed.sensorW, 1.5)
+    }
+
+    @Test fun `smette di raddoppiare se il telefono dichiara gia il totale`() {
+        val c = check(fast(1.0), CellScale(2, 1))!!
+        assertEquals(false, c.sensorOk); assertEquals(1, Cells.factor(c.currentRatio!! / 2, 2))
+        assertEquals(true, check(fast(1.0))!!.sensorOk)
+    }
+
+    @Test fun `corrente assurda, valgono i watt del livello`() {
+        val c = check(fast(.1))!!
+        assertEquals(1, Cells.factor(c.currentRatio, 1)); assertEquals(2, Cells.factor(c.currentRatio, 2))
+        assertEquals(false, c.sensorOk); assertEquals(33.5, c.recentW, 2.0); assertEquals(33.5, c.peakW, 2.0)
+        assertEquals(false, check(fast(1.0).map { it.copy(currentMa = 0) })!!.sensorOk)
+    }
+
+    @Test fun `con pochi punti non decide`() {
+        assertNull(check(fast(.5, 3))!!.sensorOk)
+        assertNull(check(Fake(t0).run(30, 10.0, true).out))
+        assertEquals(2, Cells.factor(null, 2)); assertEquals(2, Cells.factor(.63, 2)); assertEquals(1, Cells.factor(.63, 1))
     }
 
     @Test fun `cinque cicli in tre anni non sono credibili`() {

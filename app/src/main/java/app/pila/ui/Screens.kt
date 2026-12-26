@@ -53,8 +53,10 @@ import app.pila.core.Confidence
 import app.pila.core.DrainStats
 import app.pila.core.Finding
 import app.pila.core.Fit
+import app.pila.core.FitReport
 import app.pila.core.Fmt
 import app.pila.core.Level
+import app.pila.core.LevelCheck
 import app.pila.core.PhoneSpec
 import app.pila.core.Sample
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +91,8 @@ fun NowScreen(s: UiState, a: Actions) {
                 },
                 Modifier.weight(1f), style = Pila.strong, color = Color.White,
             )
-            if (live.currentMa != 0) Text("${Fmt.watts(abs(live.watts))} W", style = Pila.strong, color = Color.White)
+            val w = if (s.charging) s.chargeW else abs(live.watts)
+            if (w > 0) Text("${Fmt.watts(w)} W", style = Pila.strong, color = Color.White)
         }
         Spacer(Modifier.weight(1f))
         Text("${live.level}%", style = Pila.hero, color = Color.White)
@@ -124,7 +127,7 @@ private fun outlook(s: UiState): String {
     if (s.charging) return when {
         live.level >= 100 -> "Puoi staccare il caricatore"
         s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}"
-        else -> "Ricarica ${Fmt.chargeSpeed(max(0.0, live.watts)).lowercase()}"
+        else -> "Ricarica ${Fmt.chargeSpeed(s.chargeW).lowercase()}"
     }
     return Analyzer.hoursLeft(live.level, s.mixedRate)?.let { "Dura ancora circa ${Fmt.roughly(it)}" }
         ?: "Sto imparando i tuoi consumi"
@@ -313,7 +316,8 @@ fun ChargeScreen(s: UiState, a: Actions) {
     val phone = s.facts?.phone
     val cur = s.sessions.firstOrNull()?.takeIf { s.charging && s.now - it.end < 5 * 60_000 }
     val shown = if (s.charging) cur else s.sessions.firstOrNull()
-    val w = if (s.charging) max(0.0, live.watts) else shown?.maxW
+    val doubtful = s.check?.sensorOk == false
+    val w = if (s.charging) s.chargeW else if (doubtful) s.check.peakW else shown?.maxW
 
     if (w == null) Panel {
         Title("Nessuna ricarica registrata")
@@ -356,11 +360,12 @@ fun ChargeScreen(s: UiState, a: Actions) {
     if (s.charging) Panel {
         Fact("Piena tra", s.msToFull?.let(Fmt::duration) ?: if (live.level >= 100) "Già piena" else "In stima")
         if (cur != null) Fact("Aggiunti finora", "${live.level - cur.fromLevel}% in ${Fmt.duration(s.now - cur.start)}")
+        LevelRow(s.check)
         Fact("Temperatura", "${Fmt.dec(live.temp / 10.0)} °C")
-        Fact("Corrente e tensione", "${Fmt.int(abs(live.currentMa).toDouble())} mA, ${Fmt.dec(live.mv / 1000.0)} V")
+        if (!doubtful) Fact("Corrente e tensione", "${Fmt.int(abs(live.currentMa).toDouble())} mA, ${Fmt.dec(live.mv / 1000.0)} V")
         Fact("Collegamento", plug(live.plugged))
     }
-    if (shown != null) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
+    if (shown != null && !doubtful) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
 
     val past = s.sessions.drop(if (cur != null) 1 else 0)
     if (past.size > if (s.charging) 0 else 1) Panel {
@@ -376,9 +381,20 @@ fun ChargeScreen(s: UiState, a: Actions) {
 @Composable
 private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSession?) {
     val c = Pila.colors
-    val r = if (x != null) ChargeAdvisor.judge(
-        phone, if (s.charging) max(x.maxW, live.watts) else x.maxW, x.fromLevel, x.maxTemp, x.plugged, s.offeredW, s.charging,
-    ) else null
+    val check = s.check
+    val peak = when {
+        x == null -> 0.0
+        check?.sensorOk == false -> check.peakW
+        s.charging -> max(x.maxW, live.watts)
+        else -> x.maxW
+    }
+    val judged = if (x != null) ChargeAdvisor.judge(phone, peak, x.fromLevel, x.maxTemp, x.plugged, s.offeredW, s.charging) else null
+    // Prima di dire che il caricatore è lento, i watt devono aver superato il controllo.
+    val r = if (judged?.fit == Fit.BELOW && check?.ready != true) FitReport(
+        Fit.CANT_TELL, "Sto verificando i watt",
+        if (s.charging) "Tra ${LevelCheck.NEEDED - (check?.points ?: 0)} punti di ricarica saprò se vai alla velocità giusta"
+        else "L'ultima ricarica era troppo corta per giudicare la velocità",
+    ) else judged
     Panel {
         if (r != null) {
             val (icon, tint) = when (r.fit) {
@@ -387,17 +403,24 @@ private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSess
                 Fit.CANT_TELL, Fit.WIRELESS -> Icons.Rounded.Info to c.muted
             }
             IconLine(icon, tint, r.title, r.detail, style = Pila.title)
-            if (r.fit == Fit.FULL || r.fit == Fit.CHARGER_OK) return@Panel
+            if (r.fit == Fit.FULL || r.fit == Fit.CHARGER_OK || check?.ready != true) return@Panel
             Gap(12.dp)
         } else Title("Per caricarlo al massimo")
         val adv = ChargeAdvisor.advice(phone)
         Need("Caricatore", adv.charger)
         Need("Cavo", adv.cable)
-        val dual = r?.fit == Fit.BELOW && phone.maybeDualCell
-        (if (dual) "Se usi già quello originale, controlla nelle impostazioni come sono collegate le celle" else adv.note)?.let {
+        adv.note?.let {
             Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
         }
     }
+}
+
+/** Il confronto tra i watt del telefono e quelli che spiegano la salita della percentuale. */
+@Composable
+private fun LevelRow(k: LevelCheck?) = when {
+    k == null || !k.ready -> Fact("Controllo dei watt", "Tra ${LevelCheck.NEEDED - (k?.points ?: 0)} punti", "Confronto con la salita del livello")
+    k.sensorOk == true -> Fact("Watt verificati", "${Fmt.watts(k.levelW)} W", "Media dalla salita del livello; il telefono dice ${Fmt.watts(k.sensorW)} W")
+    else -> Fact("Watt stimati dal livello", "${Fmt.watts(k.levelW)} W", "In media. Il telefono dichiara ${Fmt.watts(k.sensorW)} W, che non torna")
 }
 
 @Composable

@@ -12,6 +12,7 @@ import app.pila.core.DayScreen
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
+import app.pila.core.LevelCheck
 import app.pila.core.Sample
 import app.pila.core.Verdict
 import app.pila.data.BatteryFacts
@@ -52,6 +53,8 @@ data class UiState(
     val offRate: Double? = null,
     val timeline: List<Sample> = emptyList(),
     val sessions: List<ChargeSession> = emptyList(),
+    /** Riguarda l'ultima ricarica, in corso o conclusa. */
+    val check: LevelCheck? = null,
     val days: List<DayScreen> = emptyList(),
     val health: Health? = null,
     val capacityTrend: List<Pair<Long, Double>> = emptyList(),
@@ -60,6 +63,9 @@ data class UiState(
     val cycles: Double = 0.0,
 ) {
     val charging get() = live != null && !live.onBattery
+
+    /** Watt in ingresso: quelli del telefono se reggono al controllo, altrimenti quelli dedotti dal livello. */
+    val chargeW get() = if (check?.sensorOk == false) check.recentW else maxOf(0.0, live?.watts ?: 0.0)
 }
 
 class PilaViewModel(app: Application) : AndroidViewModel(app) {
@@ -73,7 +79,9 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() { refresh.value++ }
 
     suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
-        pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(pila.store.samples()).lastOrNull())
+        val all = pila.store.samples()
+        val check = pila.battery.designMah()?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) }
+        pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check)
     }
 
     /** Da tenere attiva solo con l'app visibile. */
@@ -145,6 +153,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 onRate = current.stats.onRate ?: week.onRate,
                 offRate = current.stats.offRate ?: week.offRate,
                 timeline = Analyzer.slice(all, now - DAY),
+                check = full?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) },
                 sessions = Analyzer.sessions(all).asReversed().take(20),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
                 habits = Analyzer.habits(all), cycles = Analyzer.cycles(all),

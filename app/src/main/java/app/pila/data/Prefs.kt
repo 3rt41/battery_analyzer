@@ -34,21 +34,16 @@ class Prefs(context: Context) {
         set(v) = p.edit {
             putString("cells", v.name)
             // Le conclusioni tratte con l'impostazione precedente non valgono più.
-            remove("currentTotal"); remove("counterTotal")
+            remove("currentFactor"); remove("counterFactor")
         }
 
-    /** Con celle in serie: il telefono dichiara già la corrente (o la carica) di tutta la batteria. */
-    var currentTotal: Boolean
-        get() = p.getBoolean("currentTotal", false)
-        set(v) = p.edit { putBoolean("currentTotal", v) }
-    var counterTotal: Boolean
-        get() = p.getBoolean("counterTotal", false)
-        set(v) = p.edit { putBoolean("counterTotal", v) }
-
-    /** Automatica, modello non in tabella: le misure hanno mostrato letture di una cella sola. */
-    var seriesDetected: Boolean
-        get() = p.getBoolean("seriesDetected", false)
-        set(v) = p.edit { putBoolean("seriesDetected", v) }
+    /** Fattori ricavati dalle ricariche vere, 0 = non ancora verificati: vincono sull'impostazione delle celle. */
+    var currentFactor: Int
+        get() = p.getInt("currentFactor", 0)
+        set(v) = p.edit { putInt("currentFactor", v) }
+    var counterFactor: Int
+        get() = p.getInt("counterFactor", 0)
+        set(v) = p.edit { putInt("counterFactor", v) }
 
     /** Rimasto dalla 1.1, serve solo a riportare grezze le letture salvate allora. */
     val oldDoubled get() = p.getBoolean("dualCell", false)

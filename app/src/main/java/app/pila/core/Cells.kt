@@ -18,21 +18,15 @@ data class CellScale(val current: Int = 1, val counter: Int = 1) {
 }
 
 object Cells {
-    /** Punti percentuali minimi di ricarica per fidarsi del confronto. */
-    const val MIN_POINTS = 20
-
-    /** Quota della capacità spiegata dalle letture grezze: circa 1 se riguardano tutta la batteria, 0,5 se una cella. */
-    fun ratio(rawMah: Double, points: Int, designMah: Double): Double? =
-        if (points < MIN_POINTS || rawMah <= 0) null else rawMah / (points / 100.0 * designMah)
-
     /**
-     * Alcuni telefoni con celle in serie dichiarano già il totale: raddoppiare ancora darebbe il doppio del vero.
-     * Tra le due soglie resta la decisione precedente.
+     * Il fattore che fa tornare i conti con la salita del livello. Il valore grezzo sta intorno a 0,4-0,5 se il telefono
+     * misura una cella su due, a 0,8-1 se le misura tutte (la quota mancante è usura). Nel mezzo, o se la lettura è
+     * assurda, resta la decisione precedente.
      */
-    fun alreadyTotal(ratio: Double?, before: Boolean): Boolean = when {
-        ratio == null -> before
-        ratio > 0.8 -> true
-        ratio < 0.68 -> false
+    fun factor(rawRatio: Double?, before: Int): Int = when {
+        rawRatio == null || rawRatio < 0.3 || rawRatio > 1.35 -> before
+        rawRatio < 0.6 -> 2
+        rawRatio > 0.67 -> 1
         else -> before
     }
 }

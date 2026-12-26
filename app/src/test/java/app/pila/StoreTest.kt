@@ -48,8 +48,8 @@ class StoreTest {
 
     @Test fun `scegliere le celle azzera le conclusioni precedenti`() {
         val p = Prefs(ctx)
-        p.currentTotal = true; p.counterTotal = true
+        p.currentFactor = 1; p.counterFactor = 1
         p.cells = CellLayout.SERIES
-        assertEquals(CellLayout.SERIES, p.cells); assertEquals(false, p.currentTotal); assertEquals(false, p.counterTotal)
+        assertEquals(CellLayout.SERIES, p.cells); assertEquals(0, p.currentFactor); assertEquals(0, p.counterFactor)
     }
 }

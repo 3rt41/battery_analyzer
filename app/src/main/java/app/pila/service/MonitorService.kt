@@ -24,12 +24,11 @@ import app.pila.PilaApp
 import app.pila.R
 import app.pila.core.Analyzer
 import app.pila.core.CapacityMeasure
-import app.pila.core.CellLayout
 import app.pila.core.CellScale
 import app.pila.core.Cells
-import app.pila.core.ChargeSession
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
+import app.pila.core.LevelCheck
 import app.pila.core.Sample
 
 /**
@@ -45,6 +44,8 @@ class MonitorService : Service() {
     private var fullMah: Double? = null
     private var fullAt = 0L
     private var fullScale: CellScale? = null
+    /** Watt dedotti dal livello, quando la corrente dichiarata non è credibile. */
+    private var levelW: Double? = null
     private var limitNotified = false
     private var heatNotified = false
 
@@ -111,7 +112,7 @@ class MonitorService : Service() {
         val changed = p == null || p.level != s.level || p.plugged != s.plugged || p.screenOn != s.screenOn
         if (!force && !changed && s.elapsed - p!!.elapsed < 20_000) return
         store(raw)
-        if (!s.onBattery && p?.level != s.level) checkCells(lastSession())
+        if (!s.onBattery && p?.level != s.level) checkCharge()
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
         if (p == null || p.screenOn != s.screenOn || p.plugged != s.plugged) schedule()
@@ -130,22 +131,16 @@ class MonitorService : Service() {
         if (s.screenOn || !s.onBattery) handler.postDelayed(tick, 30_000)
     }
 
-    /** Confronta la carica entrata con i punti percentuali saliti, e capisce se il telefono misura una cella o tutte. */
-    private fun checkCells(c: ChargeSession?) {
-        if (c == null) return
-        val prefs = app.prefs
+    /** Confronta le letture del telefono con la salita del livello: decide se raddoppiarle, e se fidarsene. */
+    private fun checkCharge() {
         val design = app.battery.designMah() ?: return
+        fun check() = LevelCheck.of(LevelCheck.lastCharge(Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 86_400_000L)), full() ?: design)
+        val c = check()?.takeIf { it.ready } ?: return
         val k = app.battery.scale()
-        // Dopo il 95% la corrente cala e il livello corre: confronto poco affidabile.
-        if (c.toLevel > 95 && c.fromLevel > 60) return
-        val current = Cells.ratio(c.currentMah / k.current, c.gained, design)
-        val counter = Cells.ratio(c.addedMah / k.counter, c.gained, design)
-        if (app.battery.series()) {
-            prefs.currentTotal = Cells.alreadyTotal(current, prefs.currentTotal)
-            prefs.counterTotal = Cells.alreadyTotal(counter, prefs.counterTotal)
-        } else if (prefs.cells == CellLayout.AUTO && app.battery.phone()?.maybeDualCell == true) {
-            if (current != null && current in 0.35..0.6) prefs.seriesDetected = true
-        }
+        app.prefs.currentFactor = Cells.factor(c.currentRatio?.div(k.current), k.current)
+        app.prefs.counterFactor = Cells.factor(c.counterRatio?.div(k.counter), k.counter)
+        val now = if (app.battery.scale() == k) c else check() ?: return
+        levelW = if (now.sensorOk == false) now.recentW else null
     }
 
     private fun lastSession() =
@@ -153,7 +148,8 @@ class MonitorService : Service() {
 
     private fun chargeEnded() {
         val c = lastSession() ?: return
-        checkCells(c)
+        checkCharge()
+        levelW = null
         if (c.gained < 25) return
         // c è calcolata con la correzione in vigore prima del controllo: si rilegge per tornare ai valori grezzi.
         val now = lastSession() ?: return
@@ -175,10 +171,11 @@ class MonitorService : Service() {
     private fun updateStatus(s: Sample) {
         if (!s.screenOn) return // nessuno la vede, si aggiorna alla riaccensione
         val (title, text) = if (!s.onBattery) {
+            val w = levelW ?: maxOf(0.0, s.watts)
             val left = app.battery.msToFull()?.let { "piena tra ${Fmt.duration(it)}" }
             if (s.level >= 100) "100%" to "Carica completa"
-            else "${s.level}%, in carica a ${Fmt.watts(maxOf(0.0, s.watts))} W" to
-                listOfNotNull(Fmt.chargeSpeed(maxOf(0.0, s.watts)), left, "${Fmt.dec(s.temp / 10.0)} °C").joinToString(" · ")
+            else "${s.level}%, in carica a ${Fmt.watts(w)} W" to
+                listOfNotNull(Fmt.chargeSpeed(w), left, "${Fmt.dec(s.temp / 10.0)} °C").joinToString(" · ")
         } else {
             val all = app.store.samples()
             val d = Analyzer.lastDischarge(all)?.let { Analyzer.drain(Analyzer.slice(all, it.first, it.last), full()) }

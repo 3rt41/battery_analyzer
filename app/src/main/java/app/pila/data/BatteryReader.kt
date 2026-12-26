@@ -15,6 +15,8 @@ import app.pila.core.CellLayout
 import app.pila.core.CellScale
 import app.pila.core.CapacityMeasure
 import app.pila.core.ChargeSession
+import app.pila.core.Fmt
+import app.pila.core.LevelCheck
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
@@ -71,14 +73,14 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
 
     /** Correzione da applicare alle letture, secondo le celle impostate e ciò che le ricariche hanno mostrato. */
     fun scale(): CellScale {
-        if (!series()) return CellScale()
-        return CellScale(if (prefs.currentTotal) 1 else 2, if (prefs.counterTotal) 1 else 2)
+        val base = if (series()) 2 else 1
+        return CellScale(prefs.currentFactor.takeIf { it > 0 } ?: base, prefs.counterFactor.takeIf { it > 0 } ?: base)
     }
 
     fun series(): Boolean = when (prefs.cells) {
         CellLayout.SERIES -> true
         CellLayout.SINGLE, CellLayout.PARALLEL -> false
-        CellLayout.AUTO -> knownPhone?.series == true || prefs.seriesDetected
+        CellLayout.AUTO -> knownPhone?.series == true
     }
 
     fun designMah(): Double? =
@@ -143,7 +145,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     }
 
     /** Tutto quello che serve per capire da lontano cosa dichiara davvero questo telefono. */
-    fun diagnostics(measures: List<CapacityMeasure>, current: ChargeSession?): String {
+    fun diagnostics(measures: List<CapacityMeasure>, current: ChargeSession?, check: LevelCheck?): String {
         val i = intent()
         val k = scale()
         return buildString {
@@ -159,6 +161,10 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             appendLine("Celle: ${prefs.cells}, corrente x${k.current}, carica x${k.counter}, unità µA ${prefs.microAmps}")
             current?.let {
                 appendLine("Ultima ricarica: ${it.fromLevel}-${it.toLevel}%, contatore ${(it.addedMah / k.counter).roundToInt()}, corrente ${(it.currentMah / k.current).roundToInt()}, picco ${it.maxW.roundToInt()} W")
+            }
+            check?.let {
+                fun r(v: Double?) = v?.let(Fmt::dec2) ?: "n/d"
+                appendLine("Controllo sul livello: ${it.points} punti, ${it.levelW.roundToInt()} W contro ${it.sensorW.roundToInt()} W, corrente ${r(it.currentRatio)}, contatore ${r(it.counterRatio)}, decisi ${prefs.currentFactor}/${prefs.counterFactor}")
             }
             measures.takeLast(5).forEach { appendLine("Misura: ${it.points} punti, contatore ${it.counterMah.roundToInt()}, corrente ${it.currentMah.roundToInt()}") }
         }
