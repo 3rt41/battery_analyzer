@@ -18,7 +18,8 @@ import java.util.concurrent.TimeUnit
 data class UsageTimeline(
     val foreground: List<Span>,
     val screen: List<LongRange>,
-    val serviceMs: Map<String, Long>,
+    /** Quando ogni app aveva un servizio attivo in primo piano. */
+    val service: Map<String, List<LongRange>>,
 )
 
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
@@ -47,8 +48,9 @@ class UsageReader(private val ctx: Context) {
     fun timeline(from: Long, to: Long): UsageTimeline {
         val fg = ArrayList<Span>()
         val screen = ArrayList<LongRange>()
-        val service = HashMap<String, Long>()
-        val running = HashMap<String, HashMap<String, Long>>()
+        val service = HashMap<String, ArrayList<LongRange>>()
+        val running = HashMap<String, HashSet<String>>()
+        val started = HashMap<String, Long>()
         var pkg: String? = null
         var cls: String? = null
         var since = 0L
@@ -61,6 +63,11 @@ class UsageReader(private val ctx: Context) {
         fun dark(at: Long) {
             if (lit > 0 && at > lit) screen += lit..at
             lit = 0
+        }
+
+        fun stopped(p: String, at: Long) {
+            val a = started.remove(p) ?: return
+            if (at > a) service.getOrPut(p) { ArrayList() } += a..at
         }
 
         val events = ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to)
@@ -76,25 +83,29 @@ class UsageReader(private val ctx: Context) {
                 ACTIVITY_PAUSED -> if (e.packageName == pkg && e.className == cls) close(t)
                 SCREEN_ON -> lit = t
                 SCREEN_OFF -> { close(t); dark(t) }
-                SHUTDOWN -> { close(t); dark(t); running.clear() }
-                SERVICE_START -> running.getOrPut(e.packageName) { HashMap() }[e.className ?: ""] = t
-                SERVICE_STOP -> running[e.packageName]?.let { m ->
-                    // Conta l'app una volta sola anche con più servizi attivi insieme.
-                    val first = m.values.minOrNull()
+                SHUTDOWN -> { close(t); dark(t); started.keys.toList().forEach { stopped(it, t) }; running.clear() }
+                SERVICE_START -> {
+                    running.getOrPut(e.packageName) { HashSet() } += e.className ?: ""
+                    started.getOrPut(e.packageName) { t }
+                }
+                SERVICE_STOP -> {
+                    // Mai vista partire: era già attiva all'inizio del periodo.
+                    val m = running.getOrPut(e.packageName) { started[e.packageName] = from; HashSet() }
                     m.remove(e.className ?: "")
-                    if (first != null && m.isEmpty()) service.merge(e.packageName, t - first, Long::plus)
+                    // Conta l'app una volta sola anche con più servizi attivi insieme.
+                    if (m.isEmpty()) stopped(e.packageName, t)
                 }
             }
         }
         close(to)
         dark(to)
-        running.forEach { (p, m) -> m.values.minOrNull()?.let { service.merge(p, to - it, Long::plus) } }
+        started.keys.toList().forEach { stopped(it, to) }
         service.remove(ctx.packageName)
         return UsageTimeline(fg, screen, service)
     }
 
     /** Indizi sul background: servizi attivi e traffico di rete, le due attività che impediscono il riposo. */
-    fun background(from: Long, to: Long, service: Map<String, Long>): List<BackgroundUse> {
+    fun background(from: Long, to: Long, service: Map<String, List<LongRange>>): List<BackgroundUse> {
         val bytes = HashMap<String, Long>()
         val nsm = ctx.getSystemService(NetworkStatsManager::class.java)
         @Suppress("DEPRECATION")
@@ -113,9 +124,8 @@ class UsageReader(private val ctx: Context) {
         }
         bytes.remove(ctx.packageName)
         return (bytes.keys + service.keys)
-            .map { BackgroundUse(it, label(it), service[it] ?: 0, bytes[it] ?: 0) }
-            .filter { it.serviceMs >= 10 * 60_000 || it.bytes >= 5_000_000 }
-            .sortedByDescending { it.serviceMs / 60_000.0 + it.bytes / 2_000_000.0 }
+            .map { BackgroundUse(it, label(it), bytes[it] ?: 0) }
+            .filter { it.pkg in service || it.bytes >= 5_000_000 }
     }
 
     private fun packageOf(uid: Int): String? {

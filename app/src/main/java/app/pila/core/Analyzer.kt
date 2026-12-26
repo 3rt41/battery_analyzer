@@ -18,6 +18,7 @@ object Analyzer {
     private const val HOUR = DrainStats.HOUR
     private const val TICK = 30_000L
     private const val TOP_UP = 5
+    private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
@@ -198,7 +199,7 @@ object Analyzer {
                     "A schermo spento è rimasto sveglio il ${(it * 100).roundToInt()}% del tempo: qualcosa lavora in background",
                 )
             }
-            background.firstOrNull()?.let { out += backgroundFinding(it) }
+            background.firstOrNull()?.let(::backgroundFinding)?.let { out += it }
         }
         if (on >= Level.HIGH || off >= Level.HIGH) {
             d.weakSignalShare?.takeIf { it >= 0.4 }?.let {
@@ -269,12 +270,13 @@ object Analyzer {
         return d.offReady && rate > OFF_LIMITS[2] || d.offMs >= 6 * HOUR && rate > OFF_LIMITS[1]
     }
 
-    private fun backgroundFinding(b: BackgroundUse): Finding {
+    private fun backgroundFinding(b: BackgroundUse): Finding? {
         val detail = when {
             b.mah != null -> "${b.mah.roundToInt()} mAh secondo Android" +
                 if (b.wakeMs > 60_000) ", e ha tenuto sveglio il telefono per ${Fmt.duration(b.wakeMs)}" else ""
-            b.serviceMs > 10 * 60_000 -> "È rimasta attiva in background per ${Fmt.duration(b.serviceMs)}"
-            else -> "Ha scambiato ${Fmt.bytes(b.bytes)} in background"
+            b.weighs -> "Mentre lavora in background la batteria cala del ${Fmt.dec(b.rate!!)}% all'ora, altrimenti del ${Fmt.dec(b.restRate!!)}%"
+            b.bytes >= 100_000_000 -> "Ha scambiato ${Fmt.bytes(b.bytes)} in background"
+            else -> return null
         }
         val title = if (b.mah != null) "${b.label} è l'app che consuma di più" else "${b.label} è la prima indiziata"
         return Finding(Cause.BACKGROUND, title, detail, b.pkg)
@@ -346,9 +348,6 @@ object Analyzer {
         return Health(pct, full, designMah, confidence, valid.size, rejected = measures.size - valid.size.coerceAtMost(measures.size))
     }
 
-    /** Meno di un ciclo ogni 20 giorni di vita non è credibile: di solito il contatore è stato azzerato. */
-    fun cyclesCredible(cycles: Int, ageDays: Int?): Boolean = ageDays == null || cycles >= ageDays / 20
-
     fun habits(s: List<Sample>): Habits {
         var hot = 0L; var full = 0L; var deep = 0
         intervals(s) { a, b, dt ->
@@ -360,11 +359,41 @@ object Analyzer {
         return Habits(hot, full, deep, max(1, (span / 86_400_000.0).roundToInt()))
     }
 
-    /** Cicli equivalenti passati per la batteria nel periodo osservato. */
-    fun cycles(s: List<Sample>): Double {
-        var up = 0
-        intervals(s) { a, b, _ -> if (!a.onBattery && b.level > a.level) up += b.level - a.level }
-        return up / 100.0
+    /**
+     * Minuti per passare da una decina alla successiva, solo per le decine percorse per intero.
+     * @param charge le letture di una sola ricarica
+     */
+    fun decades(charge: List<Sample>): List<Decade> {
+        fun reach(level: Int) = charge.firstOrNull { it.level >= level }
+        val from = charge.firstOrNull()?.level ?: return emptyList()
+        return (0..90 step 10).filter { it >= from }.mapNotNull { d ->
+            val a = reach(d) ?: return@mapNotNull null
+            val b = reach(d + 10) ?: return@mapNotNull null
+            Decade(d, b.elapsed - a.elapsed).takeIf { it.ms > 0 }
+        }
+    }
+
+    /**
+     * Quanto cala la batteria a schermo spento mentre un'app lavora in background, e quanto quando non lavora.
+     * Il solo tempo di attività non dice niente: conta se in quel tempo la batteria scende più in fretta.
+     */
+    fun background(s: List<Sample>, uses: List<BackgroundUse>, service: Map<String, List<LongRange>>, fullMah: Double?): List<BackgroundUse> {
+        val counter = counterUsable(s, fullMah)
+        return uses.map { u ->
+            val spans = service[u.pkg] ?: return@map u
+            var ms = 0.0; var pct = 0.0; var restMs = 0.0; var restPct = 0.0
+            intervals(s) { a, b, dt ->
+                if (!a.onBattery || a.screenOn || b.ts <= a.ts) return@intervals
+                val busy = spans.sumOf { max(0L, min(it.last, b.ts) - max(it.first, a.ts)) }.toDouble() / (b.ts - a.ts)
+                val share = busy.coerceIn(0.0, 1.0)
+                val d = drop(a, b, fullMah, counter)
+                ms += dt * share; pct += d * share
+                restMs += dt * (1 - share); restPct += d * (1 - share)
+            }
+            // Senza abbastanza tempo con e senza l'app non c'è confronto possibile.
+            if (ms < COMPARE || restMs < COMPARE) return@map u
+            u.copy(offMs = ms.toLong(), pct = max(0.0, pct), rate = max(0.0, pct) / (ms / HOUR), restRate = max(0.0, restPct) / (restMs / HOUR))
+        }.sortedWith(compareByDescending<BackgroundUse> { it.weighs }.thenByDescending { if (it.weighs) it.rate!! - it.restRate!! else 0.0 }.thenByDescending { it.bytes })
     }
 
     /** Tempo a schermo acceso per giorno, spezzato a mezzanotte. */

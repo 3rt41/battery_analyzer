@@ -1,5 +1,16 @@
 package app.pila
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.pila.core.Liquid
+import app.pila.ui.Pila
+import app.pila.ui.Vessel
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
@@ -58,16 +69,16 @@ class ScreenshotTest {
             AppDrain("a", "Instagram", 78 * 60_000, 15.2), AppDrain("b", "Chrome", 65 * 60_000, 9.4), AppDrain("c", "Google Maps", 24 * 60_000, 7.1),
             AppDrain("d", "WhatsApp", 38 * 60_000, 4.2), AppDrain("e", "Spotify", 9 * 60_000, 1.1),
         )
-        val bg = listOf(BackgroundUse("s", "Spotify", 6 * h, 210_000_000), BackgroundUse("g", "Google Foto", 0, 640_000_000), BackgroundUse("m", "Google Maps", 40 * 60_000, 12_000_000))
-            .let { if (charging) it.mapIndexed { i, b -> b.copy(mah = 412.0 / (i + 1), wakeMs = 3 * h / (i * 3 + 1)) } else it }
+        val bg = listOf(BackgroundUse("s", "Spotify", 210_000_000, offMs = 6 * h, pct = 22.8, rate = 3.8, restRate = 1.1), BackgroundUse("m", "Google Maps", 12_000_000, offMs = h, pct = 2.9, rate = 2.9, restRate = 1.9))
+            .let { if (charging) it.mapIndexed { i, b -> b.copy(mah = 412.0 / (i + 1), pct = 8.8 / (i + 1), wakeMs = 3 * h / (i * 3 + 1)) } else it }
         val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg)
         val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.screenByHour(Analyzer.screenSpans(all), now - 24 * h, now), Analyzer.sessions(all).asReversed(), null, days,
-            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS), 1095),
-            Habits(2 * h, 9 * h, 4, 21), 3.4,
+            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
+            Habits(2 * h, 9 * h, 4, 21), Analyzer.decades(LevelCheck.lastCharge(all)), Analyzer.sessions(all).last(),
         ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 
@@ -99,6 +110,36 @@ class ScreenshotTest {
         val d = Analyzer.drain(all, 4700.0)
         val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
         shot("2-consumi-presto", first().copy(live = all.last(), access = Access(true, true, false), current = r, selected = r, timeline = all), Tab.DRAIN)
+    }
+    /** Il liquido fermo a vari angoli e, nelle ultime due, nel pieno del rimbalzo. */
+    @Test fun liquido() {
+        rule.mainClock.autoAdvance = false
+        val poses = listOf(0.0 to 8f, 30.0 to 8f, 90.0 to 8f, 180.0 to 8f, 90.0 to .25f, 90.0 to .5f).map { (deg, sec) ->
+            Liquid().apply {
+                val r = Math.toRadians(deg)
+                feel((9.81 * Math.sin(r)).toFloat(), (9.81 * Math.cos(r)).toFloat())
+                repeat((sec * 60).toInt()) { step(1 / 60f) }
+            }
+        }
+        rule.setContent {
+            PilaTheme(true) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    poses.forEach { l ->
+                        Vessel(47, false, Modifier.height(270.dp), l) {
+                            Text("A batteria", style = Pila.strong, color = Color.White)
+                            Spacer(Modifier.weight(1f))
+                            Text("47%", style = Pila.hero, color = Color.White)
+                            Text("Dura ancora circa 5h 10m", style = Pila.body, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(32)
+        val view = rule.activity.findViewById<android.view.View>(android.R.id.content)
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bmp)) }
+        File("build/screens").apply { mkdirs() }.resolve("6-liquido.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)

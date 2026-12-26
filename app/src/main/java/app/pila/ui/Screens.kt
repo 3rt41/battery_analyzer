@@ -53,6 +53,7 @@ import app.pila.core.ChargeSession
 import app.pila.core.Confidence
 import app.pila.core.DrainStats
 import app.pila.core.Finding
+import app.pila.core.Decade
 import app.pila.core.Fit
 import app.pila.core.FitReport
 import app.pila.core.Fmt
@@ -212,7 +213,7 @@ fun DrainScreen(s: UiState, a: Actions) {
         }
     }
     Panel {
-        Title("App a schermo", if (s.access.usage) "Batteria consumata mentre le usavi" else null)
+        Title("App a schermo", if (s.access.usage) "Quanta batteria consumano per ogni ora d'uso" else null)
         when {
             !s.access.usage -> {
                 Text("Serve l'accesso ai dati di utilizzo.", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
@@ -220,19 +221,20 @@ fun DrainScreen(s: UiState, a: Actions) {
                     Text("Attiva", style = Pila.strong)
                 }
             }
-            r.apps.isEmpty() -> Text("Ancora nessun dato in questo periodo.", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
             else -> {
-                val top = max(0.1, r.apps.first().pct)
-                r.apps.take(8).forEach { x ->
+                // Tra le app che hanno pesato di più, prima quelle che consumano più in fretta.
+                val rated = r.apps.filter { it.rate != null }.take(8).sortedByDescending { it.rate }
+                if (rated.isEmpty()) Text("Serve almeno qualche minuto in un'app per misurarne il ritmo.", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+                rated.forEach { x ->
                     AppRow(
-                        x.pkg, x.label, "${Fmt.dec(x.pct)}%", (x.pct / top).toFloat(), c.on,
-                        Fmt.duration(x.ms) + (x.rate?.let { ", ${Fmt.dec(it)}% all'ora" } ?: ""), a,
+                        x.pkg, x.label, "${Fmt.dec(x.rate!!)}% all'ora", (x.rate!! / max(0.1, rated.first().rate!!)).toFloat(), c.on,
+                        "${Fmt.dec(x.pct)}% in ${Fmt.duration(x.ms)}", a,
                     )
                 }
             }
         }
     }
-    if (r.background.isNotEmpty()) Background(r.background, a)
+    if (r.background.isNotEmpty()) Background(r.background, r.stats, a)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         DayBars(s.days)
@@ -265,23 +267,31 @@ private fun causeIcon(f: Finding) = when (f.cause) {
 }
 
 @Composable
-private fun Background(list: List<BackgroundUse>, a: Actions) {
+private fun Background(list: List<BackgroundUse>, d: DrainStats, a: Actions) {
     val c = Pila.colors
-    val precise = list.first().mah != null
+    if (list.first().mah != null) {
+        val hours = d.totalMs / DrainStats.HOUR
+        Panel {
+            Title("Conti di Android", "Consumo di ogni app dall'ultima carica completa, background incluso")
+            val top = list.maxOf { it.mah!! }
+            list.take(6).forEach { b ->
+                val pct = b.pct
+                AppRow(
+                    b.pkg, b.label, if (pct != null && hours >= .5) "${Fmt.dec(pct / hours)}% all'ora" else "${Fmt.int(b.mah!!)} mAh",
+                    (b.mah!! / top).toFloat(), c.off, if (pct != null) "${Fmt.dec(pct)}% di batteria in ${Fmt.duration(d.totalMs)}" else null, a,
+                )
+            }
+        }
+        return
+    }
+    val heavy = list.filter { it.weighs }.take(5)
+    if (heavy.isEmpty()) return
     Panel {
-        if (precise) Title("Conti di Android", "Consumo totale dall'ultima carica completa, background incluso")
-        else Title("Attive in background", "Indizi, non misure: servizi in esecuzione e traffico di rete")
-        val top = if (precise) list.maxOf { it.mah!! } else 1.0
-        list.take(6).forEach { b ->
-            if (precise) AppRow(
-                b.pkg, b.label, "${Fmt.int(b.mah!!)} mAh", (b.mah / top).toFloat(), c.off,
-                if (b.wakeMs > 60_000) "ha tenuto sveglio il telefono per ${Fmt.duration(b.wakeMs)}" else null, a,
-            ) else AppRow(
-                b.pkg, b.label, null, null, c.off,
-                listOfNotNull(
-                    b.serviceMs.takeIf { it >= 60_000 }?.let { "attiva per ${Fmt.duration(it)}" },
-                    b.bytes.takeIf { it >= 1_000_000 }?.let { "${Fmt.bytes(it)} di rete" },
-                ).joinToString(", "), a,
+        Title("In background", "Quanto cala la batteria a schermo spento mentre l'app lavora")
+        heavy.forEach { b ->
+            AppRow(
+                b.pkg, b.label, "${Fmt.dec(b.rate!!)}% all'ora", (b.rate / heavy.maxOf { it.rate!! }).toFloat(), c.off,
+                "${Fmt.dec(b.pct!!)}% in ${Fmt.duration(b.offMs)}. Quando non lavora: ${Fmt.dec(b.restRate!!)}% all'ora", a,
             )
         }
     }
@@ -384,6 +394,9 @@ fun ChargeScreen(s: UiState, a: Actions) {
     }
     if (shown != null && !doubtful) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
 
+    val of = s.decadesOf
+    if (of != null) Decades(s.decades, if (of === cur) "Questa ricarica" else Fmt.dayTime(of.start))
+
     val past = s.sessions.drop(if (cur != null) 1 else 0)
     if (past.size > if (s.charging) 0 else 1) Panel {
         Title("Ricariche recenti", "Watt medi: utili per confrontare caricatori e cavi")
@@ -445,6 +458,32 @@ private fun Need(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Text(label, Modifier.width(104.dp), style = Pila.body, color = Pila.colors.muted)
         Text(value, Modifier.weight(1f), style = Pila.strong, color = Pila.colors.ink)
+    }
+}
+
+/** Minuti per ogni decina: si vede in quale fase la batteria si riempie più in fretta. */
+@Composable
+private fun Decades(list: List<Decade>, whichCharge: String) {
+    val c = Pila.colors
+    val slowest = list.maxOf { it.ms }
+    val best = list.minBy { it.ms }
+    Panel {
+        Title(
+            "Tempo per ogni 10%",
+            whichCharge + if (list.size > 1) ". Fase più veloce: dal ${best.from} al ${best.from + 10}%" else "",
+        )
+        Gap(8.dp)
+        list.forEach { d ->
+            val top = list.size > 1 && d.ms == best.ms
+            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${d.from}-${d.from + 10}%", Modifier.width(84.dp), style = Pila.body, color = c.ink)
+                Box(Modifier.weight(1f)) { Meter((d.ms.toFloat() / slowest), if (top) c.energy else c.muted) }
+                Text(
+                    Fmt.minutes(d.ms), Modifier.width(92.dp), style = Pila.strong, color = if (top) c.energy else c.ink,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
+            }
+        }
     }
 }
 
@@ -516,16 +555,7 @@ fun HealthScreen(s: UiState) {
         }
     }
     Panel {
-        val declared = f?.cycles
-        if (declared != null && Analyzer.cyclesCredible(declared, f.ageDays)) {
-            Fact("Cicli dichiarati dal telefono", "$declared", "Dopo 500-1000 cicli è normale scendere all'80%")
-        } else {
-            Fact(
-                "Cicli da quando usi Pila", Fmt.dec(s.cycles),
-                if (declared != null) "Quelli totali non si sanno: il telefono ne dichiara $declared, troppo pochi per la sua età"
-                else "Quelli totali il telefono non li dichiara",
-            )
-        }
+        Fact("Cicli di ricarica", f?.cycles?.toString() ?: "Non dichiarati", "Dato fornito dal telefono")
         s.live?.let {
             Fact("Temperatura", "${Fmt.dec(it.temp / 10.0)} °C", tempWord(it.temp))
         }

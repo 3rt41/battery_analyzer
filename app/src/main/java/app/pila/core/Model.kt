@@ -82,18 +82,25 @@ data class Finding(val cause: Cause, val title: String, val detail: String, val 
 data class Verdict(val overall: Level, val on: Level, val off: Level, val findings: List<Finding>)
 
 data class AppDrain(val pkg: String, val label: String, val ms: Long, val pct: Double) {
-    val rate get() = if (ms < 3 * 60_000) null else pct / (ms / DrainStats.HOUR)
+    val rate get() = if (ms < 5 * 60_000 || (pct < 1 && ms < 15 * 60_000)) null else pct / (ms / DrainStats.HOUR)
 }
 
 /** Attività di un'app mentre non è a schermo. [mah] e [wakeMs] arrivano solo dalla modalità precisa. */
 data class BackgroundUse(
     val pkg: String,
     val label: String,
-    val serviceMs: Long = 0,
     val bytes: Long = 0,
     val mah: Double? = null,
     val wakeMs: Long = 0,
-)
+    /** A schermo spento con l'app attiva: tempo, % consumata e ritmo; [restRate] è il ritmo quando non lavora. */
+    val offMs: Long = 0,
+    val pct: Double? = null,
+    val rate: Double? = null,
+    val restRate: Double? = null,
+) {
+    /** Con l'app attiva la batteria cala nettamente più in fretta. */
+    val weighs get() = rate != null && restRate != null && rate - restRate >= 0.3 && rate >= restRate * 1.2
+}
 
 data class ChargeSession(
     val start: Long,
@@ -131,3 +138,6 @@ data class DayScreen(val dayStart: Long, val ms: Long)
 
 /** Millisecondi di schermo acceso nell'ora che comincia a [start]. */
 data class HourScreen(val start: Long, val ms: Long)
+
+/** Tempo per salire dal [from]% al [from]+10%. */
+data class Decade(val from: Int, val ms: Long)

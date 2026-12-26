@@ -1,10 +1,5 @@
 package app.pila.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -66,11 +60,9 @@ import app.pila.core.DrainStats
 import app.pila.core.Fmt
 import app.pila.core.HourScreen
 import app.pila.core.Level
-import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -108,40 +100,6 @@ fun look(l: Level) = when (l) {
     Level.NORMAL -> LevelLook(Icons.Rounded.CheckCircle, Pila.colors.energy, "Normale")
     Level.HIGH -> LevelLook(Icons.Rounded.Warning, Pila.colors.high, "Alto")
     Level.SEVERE -> LevelLook(Icons.Rounded.Error, Pila.colors.severe, "Eccessivo")
-}
-
-/** La batteria: il pannello stesso si riempie. L'onda si muove solo in carica, per non consumare a vuoto. */
-@Composable
-fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val phase = if (charging) {
-        val t = rememberInfiniteTransition(label = "onda")
-        val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "fase")
-        p
-    } else 0.15f
-    val low = level <= 15 && !charging
-    val top = if (low) Color(0xFFC23A4B) else Color(0xFF15866D)
-    val bottom = if (low) Color(0xFF7E2036) else Color(0xFF0B5A56)
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(Color(0xFF222849))) {
-        Canvas(Modifier.matchParentSize()) {
-            fun wave(shift: Float, amp: Float, brush: Brush) {
-                val y = size.height * (1 - level / 100f)
-                val a = if (level >= 99) 0f else amp
-                val path = Path().apply {
-                    moveTo(0f, size.height)
-                    var x = 0f
-                    while (x <= size.width + 8f) {
-                        lineTo(x, y + a * sin((x / size.width + shift) * 2 * PI).toFloat())
-                        x += 8f
-                    }
-                    lineTo(size.width, size.height); close()
-                }
-                drawPath(path, brush)
-            }
-            wave(phase + 0.45f, 9.dp.toPx(), Brush.verticalGradient(listOf(top.copy(alpha = .45f), top.copy(alpha = .45f))))
-            wave(phase, 7.dp.toPx(), Brush.verticalGradient(listOf(top, bottom)))
-        }
-        Column(Modifier.matchParentSize().padding(24.dp), content = content)
-    }
 }
 
 @Composable

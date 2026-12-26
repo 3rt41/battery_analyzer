@@ -9,6 +9,7 @@ import app.pila.core.AppDrain
 import app.pila.core.BackgroundUse
 import app.pila.core.ChargeSession
 import app.pila.core.DayScreen
+import app.pila.core.Decade
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
@@ -63,7 +64,9 @@ data class UiState(
     val capacityTrend: List<Pair<Long, Double>> = emptyList(),
     val facts: BatteryFacts? = null,
     val habits: Habits? = null,
-    val cycles: Double = 0.0,
+    /** L'ultima ricarica che ha percorso almeno una decina intera. */
+    val decades: List<Decade> = emptyList(),
+    val decadesOf: ChargeSession? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -130,7 +133,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             val apps = if (t != null) Analyzer.apps(s, t.foreground, full, pila.usage::label) else emptyList()
             // I conti di Android partono dall'ultima carica completa: valgono solo per la scarica in corso.
             val official = precise?.takeIf { from == last.first }
-            val bg = official ?: if (t != null) pila.usage.background(from, to, t.serviceMs) else emptyList()
+            val bg = official?.map { it.copy(pct = if (full != null) it.mah!! / full * 100 else null) }
+                ?: if (t != null) Analyzer.background(s, pila.usage.background(from, to, t.service), t.service, full) else emptyList()
             return DrainReport(stats, Analyzer.verdict(stats, base, apps, bg, Analyzer.history(all, to, full)), apps, bg)
         }
 
@@ -147,6 +151,10 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val days = own.zip(sys) { a, b -> if (a.ms >= b.ms) a else b }
         val today = (if (usage) pila.usage.timeline(now - DAY, now).screen else emptyList())
             .ifEmpty { Analyzer.screenSpans(Analyzer.slice(all, now - DAY)) }
+        val sessions = Analyzer.sessions(all).asReversed().take(20)
+        val climb = sessions.firstNotNullOfOrNull { x ->
+            Analyzer.decades(Analyzer.slice(all, x.start, x.end)).takeIf { it.isNotEmpty() }?.let { x to it }
+        }
         val access = Access(
             usage, pila.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pila.packageName),
             pila.usage.preciseGranted(),
@@ -159,9 +167,9 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 offRate = current.stats.offRate ?: week.offRate,
                 timeline = Analyzer.slice(all, now - DAY), hours = Analyzer.screenByHour(today, now - DAY, now),
                 check = full?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) },
-                sessions = Analyzer.sessions(all).asReversed().take(20),
+                sessions = sessions, decades = climb?.second.orEmpty(), decadesOf = climb?.first,
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), cycles = Analyzer.cycles(all),
+                habits = Analyzer.habits(all),
             )
         }
     }

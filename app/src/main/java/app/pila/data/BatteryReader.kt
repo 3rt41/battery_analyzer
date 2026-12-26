@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -21,7 +20,6 @@ import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
 import app.pila.core.Sample
-import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -32,8 +30,6 @@ data class BatteryFacts(
     val officialHealth: Int?,
     val condition: Int,
     val phone: PhoneSpec? = null,
-    /** Età minima del telefono, dalle app installate o dall'anno di uscita. */
-    val ageDays: Int? = null,
 )
 
 class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
@@ -118,7 +114,6 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             officialHealth = officialHealth(),
             condition = i?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0,
             phone = phone(),
-            ageDays = ageDays,
         )
     }
 
@@ -129,19 +124,6 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         val uv = i.getIntExtra("max_charging_voltage", -1)
         if (ua <= 0 || uv <= 0) return null
         return (ua / 1e6 * (uv / 1e6)).takeIf { it in 2.0..300.0 }
-    }
-
-    private val ageDays: Int? by lazy {
-        val day = 86_400_000L
-        val now = System.currentTimeMillis()
-        val firstApp = runCatching {
-            ctx.packageManager.getInstalledPackages(0)
-                .filter { (it.applicationInfo?.flags ?: 1) and ApplicationInfo.FLAG_SYSTEM == 0 && it.firstInstallTime > 1_400_000_000_000 }
-                .minOfOrNull { it.firstInstallTime }
-        }.getOrNull()?.let { ((now - it) / day).toInt() }
-        // Dall'uscita si concede un anno: può essere stato comprato dopo.
-        val model = knownPhone?.year?.let { (Calendar.getInstance().get(Calendar.YEAR) - it - 1) * 365 }
-        listOfNotNull(firstApp, model).maxOrNull()?.takeIf { it > 0 }
     }
 
     /** Tutto quello che serve per capire da lontano cosa dichiara davvero questo telefono. */
@@ -183,7 +165,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     fun phone(): PhoneSpec? {
         val w = prefs.maxChargeW
         val k = knownPhone
-        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN, k?.designMah, k?.series == true, k?.year)
+        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN, k?.designMah, k?.series == true)
     }
 
     /** BATTERY_PROPERTY_STATE_OF_HEALTH: Android 14+, solo con il permesso della modalità precisa. */

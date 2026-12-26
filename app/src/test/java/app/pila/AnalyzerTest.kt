@@ -94,7 +94,7 @@ class AnalyzerTest {
 
     @Test fun `spiega un consumo anomalo a riposo`() {
         val s = Fake(t0).run(30, 7.0, true).run(480, 4.6, false, awake = .7).add(true).out
-        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), listOf(BackgroundUse("p", "Mappe", serviceMs = 5 * h)), History(offDays = 3))
+        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), listOf(BackgroundUse("p", "Mappe", offMs = 5 * h, pct = 25.0, rate = 5.0, restRate = 0.8)), History(offDays = 3))
         assertEquals(Level.SEVERE, v.overall); assertEquals(Level.LOW, v.on)
         assertEquals(listOf(Cause.AWAKE, Cause.BACKGROUND, Cause.HISTORY), v.findings.map { it.cause })
     }
@@ -249,9 +249,24 @@ class AnalyzerTest {
         assertEquals(2, Cells.factor(null, 2)); assertEquals(2, Cells.factor(.63, 2)); assertEquals(1, Cells.factor(.63, 1))
     }
 
-    @Test fun `cinque cicli in tre anni non sono credibili`() {
-        assertTrue(!Analyzer.cyclesCredible(5, 1095)); assertTrue(Analyzer.cyclesCredible(312, 1095))
-        assertTrue(Analyzer.cyclesCredible(5, 60)); assertTrue(Analyzer.cyclesCredible(5, null))
+    @Test fun `tempo per ogni decina`() {
+        // 2 punti al minuto fino al 50, poi 1
+        val s = Fake(t0, 25.0).run(5, 5.0, true).also { it.level = 25.0 }.run(13, 120.0, false, plugged = 1).run(28, 60.0, false, plugged = 1).out.filter { !it.onBattery }
+        val d = Analyzer.decades(s)
+        assertEquals(listOf(30, 40, 50, 60), d.map { it.from })
+        assertEquals(5.0, d[0].ms / 60_000.0, 1.0); assertEquals(10.0, d[3].ms / 60_000.0, 1.0)
+        assertTrue(Analyzer.decades(emptyList()).isEmpty())
+        assertTrue(Analyzer.decades(Fake(t0, 41.0).run(10, 60.0, false, plugged = 1).out).isEmpty())
+    }
+
+    @Test fun `in background conta il ritmo, non il tempo`() {
+        // due ore a 4%/h con Mappe attiva, sei a 0,6; Musica sempre attiva non permette confronti
+        val s = Fake(t0).run(120, 4.0, false).run(360, 0.6, false).add(true).out
+        val spans = mapOf("mappe" to listOf(t0..t0 + 2 * h), "musica" to listOf(t0..t0 + 8 * h), "quieta" to listOf(t0 + 3 * h..t0 + 7 * h))
+        val b = Analyzer.background(s, listOf("musica", "quieta", "mappe").map { BackgroundUse(it, it) }, spans, 4700.0)
+        assertEquals("mappe", b[0].pkg); assertTrue(b[0].weighs)
+        assertEquals(4.0, b[0].rate!!, .1); assertEquals(0.6, b[0].restRate!!, .1); assertEquals(8.0, b[0].pct!!, .2)
+        assertNull(b.first { it.pkg == "musica" }.rate); assertTrue(!b.first { it.pkg == "quieta" }.weighs)
     }
 
     @Test fun `ore di schermo spezzate a mezzanotte`() {
