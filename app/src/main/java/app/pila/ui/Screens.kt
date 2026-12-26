@@ -426,7 +426,7 @@ private fun ChargeTimes(list: List<ChargeLog>, live: Boolean) {
             }
         }
     }
-    if (x.decades.size >= 3) Decades(x.decades)
+    if (x.decades.size >= 3) Decades(x.decades, x.estimated)
     if (list.size > 1) Panel {
         Title("Le tue ricariche", "Toccane una per vedere i suoi tempi")
         Gap(6.dp)
@@ -505,20 +505,24 @@ private fun Need(label: String, value: String) {
 
 /** Minuti per ogni decina: barra corta, ricarica veloce. */
 @Composable
-private fun Decades(list: List<ChargeStep>) {
+private fun Decades(list: List<ChargeStep>, estimated: Boolean) {
     val c = Pila.colors
     val slowest = list.maxOf { it.ms }
     val best = list.minBy { it.ms }
     Panel {
-        Title("Ogni 10%", "Barra corta, ricarica veloce")
+        Title("Ogni 10%", if (estimated) "Tempo e watt medi, stimati dalla salita del livello" else "Tempo e watt medi in batteria")
         Gap(8.dp)
         list.forEach { d ->
             val top = d === best
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${d.from}-${d.to}%", Modifier.width(84.dp), style = Pila.body, color = c.ink)
+                Text("${d.from}-${d.to}%", Modifier.width(80.dp), style = Pila.body, color = c.ink)
                 Box(Modifier.weight(1f)) { Meter(d.ms.toFloat() / slowest, if (top) c.energy else c.muted) }
                 Text(
-                    Fmt.duration(d.ms), Modifier.width(76.dp), style = Pila.strong, color = if (top) c.energy else c.ink, maxLines = 1,
+                    Fmt.duration(d.ms), Modifier.width(68.dp), style = Pila.strong, color = if (top) c.energy else c.ink, maxLines = 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
+                if (list.any { it.watts != null }) Text(
+                    d.watts?.let { "${it.roundToInt()} W" } ?: "", Modifier.width(56.dp), style = Pila.body, color = c.muted, maxLines = 1,
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
             }

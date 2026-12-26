@@ -365,7 +365,7 @@ object Analyzer {
      * Le ricariche vere, dalla più recente. Un collegamento che non fa salire la batteria non è una ricarica, e due
      * tratti attaccati (app aggiornata, cavo mosso) sono una ricarica sola.
      */
-    fun charges(s: List<Sample>): List<ChargeLog> {
+    fun charges(s: List<Sample>, fullMah: Double?): List<ChargeLog> {
         val joined = ArrayList<ChargeSession>()
         for (b in sessions(s)) {
             val a = joined.lastOrNull()
@@ -375,8 +375,39 @@ object Analyzer {
         return joined.filter { it.gained >= TOP_UP }.map { x ->
             val part = slice(s, x.start, x.end)
             val cuts = listOf(x.fromLevel) + MARKS.filter { it > x.fromLevel && it < x.toLevel } + x.toLevel
-            ChargeLog(x, steps(part, cuts).filter { it.to - it.from >= 3 }, steps(part, (0..100 step 10).filter { it in x.fromLevel..x.toLevel }))
+            val tens = steps(part, (0..100 step 10).filter { it in x.fromLevel..x.toLevel })
+            val measured = tens.map { measuredWatts(part, it) }
+            val risen = tens.map { risenWatts(part, it, fullMah) }
+            // Un solo metro per tutta la ricarica, così le decine restano confrontabili.
+            val both = tens.indices.filter { measured[it] != null && risen[it] != null }
+            val ratio = if (both.isEmpty()) null else both.sumOf { measured[it]!! * tens[it].ms } / both.sumOf { risen[it]!! * tens[it].ms }
+            val trust = measured.none { it == null } && (ratio == null || ratio in 0.65..1.35)
+            val watts = if (trust) measured else risen
+            ChargeLog(x, steps(part, cuts).filter { it.to - it.from >= 3 }, tens.mapIndexed { i, d -> d.copy(watts = watts[i]) }, !trust && watts.any { it != null })
         }.filter { it.steps.isNotEmpty() }.asReversed()
+    }
+
+    private fun ends(charge: List<Sample>, d: ChargeStep): Pair<Int, Int> =
+        charge.indexOfFirst { it.level >= d.from } to charge.indexOfFirst { it.level >= d.to }
+
+    /** Media dei watt dichiarati dal telefono nel tratto, null se le letture non lo coprono quasi tutto. */
+    private fun measuredWatts(charge: List<Sample>, d: ChargeStep): Double? {
+        val (a, b) = ends(charge, d)
+        var ms = 0L; var sum = 0.0
+        for (i in a until b) {
+            val dt = charge[i + 1].ts - charge[i].ts
+            if (dt <= 0 || dt > SILENCE || charge[i + 1].gap || charge[i].currentMa == 0) continue
+            ms += dt; sum += max(0.0, charge[i].watts) * dt
+        }
+        return if (ms >= d.ms * 0.7) sum / ms else null
+    }
+
+    /** Watt che spiegano la salita del livello in quel tempo. */
+    private fun risenWatts(charge: List<Sample>, d: ChargeStep, fullMah: Double?): Double? {
+        if (fullMah == null || fullMah <= 0) return null
+        val (a, b) = ends(charge, d)
+        val volt = listOf(charge[a], charge[b]).map { if (it.mv > 5500) it.mv / 2 else it.mv }.average() / 1000
+        return (d.to - d.from) / 100.0 * fullMah / 1000 * volt / (d.ms / HOUR)
     }
 
     private fun join(a: ChargeSession, b: ChargeSession): ChargeSession {

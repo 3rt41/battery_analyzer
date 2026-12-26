@@ -167,7 +167,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 offRate = current.stats.offRate ?: week.offRate,
                 timeline = Analyzer.slice(all, now - DAY), hours = Analyzer.screenByHour(today, now - DAY, now),
                 check = full?.let { LevelCheck.of(checked, it) },
-                sessions = sessions, charges = Analyzer.charges(all).take(12),
+                sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
                 habits = Analyzer.habits(all),
             )
