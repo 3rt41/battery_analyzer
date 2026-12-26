@@ -33,6 +33,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -53,7 +56,8 @@ import app.pila.core.ChargeSession
 import app.pila.core.Confidence
 import app.pila.core.DrainStats
 import app.pila.core.Finding
-import app.pila.core.Decade
+import app.pila.core.ChargeLog
+import app.pila.core.ChargeStep
 import app.pila.core.Fit
 import app.pila.core.FitReport
 import app.pila.core.Fmt
@@ -342,7 +346,7 @@ fun ChargeScreen(s: UiState, a: Actions) {
     val live = s.live ?: return
     val phone = s.facts?.phone
     val cur = s.sessions.firstOrNull()?.takeIf { s.charging && s.now - it.end < 5 * 60_000 }
-    val shown = if (s.charging) cur else s.sessions.firstOrNull()
+    val shown = if (s.charging) cur else s.charges.firstOrNull()?.session
     val doubtful = s.check?.sensorOk == false
     val w = if (s.charging) s.chargeW else if (doubtful) s.check.peakW else shown?.maxW
 
@@ -394,20 +398,58 @@ fun ChargeScreen(s: UiState, a: Actions) {
     }
     if (shown != null && !doubtful) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
 
-    val of = s.decadesOf
-    if (of != null) Decades(s.decades, if (of === cur) "Questa ricarica" else Fmt.dayTime(of.start))
+    if (s.charges.isNotEmpty()) ChargeTimes(s.charges, s.charging && cur != null && s.charges.first().session.end == cur.end)
+}
 
-    val past = s.sessions.drop(if (cur != null) 1 else 0)
-    if (past.size > if (s.charging) 0 else 1) Panel {
-        Title("Ricariche recenti", "Watt medi: utili per confrontare caricatori e cavi")
+/** Quanto ci mette a caricarsi: una ricarica alla volta, scelta dall'elenco. */
+@Composable
+private fun ChargeTimes(list: List<ChargeLog>, live: Boolean) {
+    val c = Pila.colors
+    var pick by rememberSaveable { mutableStateOf<Long?>(null) }
+    val x = list.firstOrNull { it.session.start == pick } ?: list.first()
+    val t = x.total
+    val best = x.steps.maxBy { it.perMinute }
+    Panel {
+        Title(
+            "Dal ${t.from} al ${t.to}% in ${Fmt.duration(t.ms)}",
+            if (live && x === list.first()) "Ricarica in corso" else (if (x === list.first()) "Ultima ricarica, " else "Ricarica di ") + Fmt.dayTime(x.session.start).lowercase(),
+        )
         Gap(6.dp)
-        past.take(6).forEach {
-            Fact(Fmt.dayTime(it.start), "${Fmt.watts(it.avgW)} W", "Da ${it.fromLevel}% a ${it.toLevel}% in ${Fmt.duration(it.durationMs)}")
+        x.steps.forEach { p ->
+            val top = x.steps.size > 1 && p == best
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Da ${p.from} a ${p.to}%", style = Pila.body, color = c.ink)
+                    Text("${Fmt.dec(p.perMinute)}% al minuto" + if (top) ", la fase più veloce" else "", style = Pila.small, color = if (top) c.energy else c.muted)
+                }
+                Text(Fmt.duration(p.ms), style = Pila.figure, color = if (top) c.energy else c.ink)
+            }
+        }
+    }
+    if (x.decades.size >= 3) Decades(x.decades)
+    if (list.size > 1) Panel {
+        Title("Le tue ricariche", "Toccane una per vedere i suoi tempi")
+        Gap(6.dp)
+        list.take(8).forEach { r ->
+            val on = r === x
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { pick = r.session.start }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Dot(if (on) c.energy else c.raised)
+                Column(Modifier.weight(1f)) {
+                    Text("Da ${r.total.from} a ${r.total.to}%", style = Pila.body, color = c.ink)
+                    Text(Fmt.dayTime(r.session.start), style = Pila.small, color = c.muted)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(Fmt.duration(r.total.ms), style = Pila.strong, color = c.ink)
+                    Text("${Fmt.dec(r.total.perMinute)}% al minuto", style = Pila.small, color = c.muted)
+                }
+            }
         }
     }
 }
 
-/** Il telefono sta prendendo tutto quello che può? Se no, cosa serve. */
 @Composable
 private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSession?) {
     val c = Pila.colors
@@ -461,25 +503,22 @@ private fun Need(label: String, value: String) {
     }
 }
 
-/** Minuti per ogni decina: si vede in quale fase la batteria si riempie più in fretta. */
+/** Minuti per ogni decina: barra corta, ricarica veloce. */
 @Composable
-private fun Decades(list: List<Decade>, whichCharge: String) {
+private fun Decades(list: List<ChargeStep>) {
     val c = Pila.colors
     val slowest = list.maxOf { it.ms }
     val best = list.minBy { it.ms }
     Panel {
-        Title(
-            "Tempo per ogni 10%",
-            whichCharge + if (list.size > 1) ". Fase più veloce: dal ${best.from} al ${best.from + 10}%" else "",
-        )
+        Title("Ogni 10%", "Barra corta, ricarica veloce")
         Gap(8.dp)
         list.forEach { d ->
-            val top = list.size > 1 && d.ms == best.ms
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${d.from}-${d.from + 10}%", Modifier.width(84.dp), style = Pila.body, color = c.ink)
-                Box(Modifier.weight(1f)) { Meter((d.ms.toFloat() / slowest), if (top) c.energy else c.muted) }
+            val top = d === best
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${d.from}-${d.to}%", Modifier.width(84.dp), style = Pila.body, color = c.ink)
+                Box(Modifier.weight(1f)) { Meter(d.ms.toFloat() / slowest, if (top) c.energy else c.muted) }
                 Text(
-                    Fmt.minutes(d.ms), Modifier.width(92.dp), style = Pila.strong, color = if (top) c.energy else c.ink,
+                    Fmt.duration(d.ms), Modifier.width(76.dp), style = Pila.strong, color = if (top) c.energy else c.ink, maxLines = 1,
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
             }

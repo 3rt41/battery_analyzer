@@ -9,7 +9,7 @@ import app.pila.core.AppDrain
 import app.pila.core.BackgroundUse
 import app.pila.core.ChargeSession
 import app.pila.core.DayScreen
-import app.pila.core.Decade
+import app.pila.core.ChargeLog
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
@@ -64,9 +64,8 @@ data class UiState(
     val capacityTrend: List<Pair<Long, Double>> = emptyList(),
     val facts: BatteryFacts? = null,
     val habits: Habits? = null,
-    /** L'ultima ricarica che ha percorso almeno una decina intera. */
-    val decades: List<Decade> = emptyList(),
-    val decadesOf: ChargeSession? = null,
+    /** Le ricariche vere, dalla più recente. */
+    val charges: List<ChargeLog> = emptyList(),
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -152,9 +151,10 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val today = (if (usage) pila.usage.timeline(now - DAY, now).screen else emptyList())
             .ifEmpty { Analyzer.screenSpans(Analyzer.slice(all, now - DAY)) }
         val sessions = Analyzer.sessions(all).asReversed().take(20)
-        val climb = sessions.firstNotNullOfOrNull { x ->
-            Analyzer.decades(Analyzer.slice(all, x.start, x.end)).takeIf { it.isNotEmpty() }?.let { x to it }
-        }
+        // Il controllo dei watt vale sull'ultima ricarica che ha davvero caricato, o su quella in corso.
+        val plugged = all.lastOrNull()?.onBattery == false
+        val checked = if (plugged) LevelCheck.lastCharge(all)
+        else sessions.firstOrNull { it.gained >= 5 }?.let { Analyzer.slice(all, it.start, it.end) }.orEmpty()
         val access = Access(
             usage, pila.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pila.packageName),
             pila.usage.preciseGranted(),
@@ -166,8 +166,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 onRate = current.stats.onRate ?: week.onRate,
                 offRate = current.stats.offRate ?: week.offRate,
                 timeline = Analyzer.slice(all, now - DAY), hours = Analyzer.screenByHour(today, now - DAY, now),
-                check = full?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) },
-                sessions = sessions, decades = climb?.second.orEmpty(), decadesOf = climb?.first,
+                check = full?.let { LevelCheck.of(checked, it) },
+                sessions = sessions, charges = Analyzer.charges(all).take(12),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
                 habits = Analyzer.habits(all),
             )

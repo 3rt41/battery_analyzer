@@ -18,6 +18,8 @@ object Analyzer {
     private const val HOUR = DrainStats.HOUR
     private const val TICK = 30_000L
     private const val TOP_UP = 5
+    private const val JOIN = 10 * 60_000L
+    private val MARKS = listOf(20, 50, 80)
     private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
 
@@ -360,16 +362,39 @@ object Analyzer {
     }
 
     /**
-     * Minuti per passare da una decina alla successiva, solo per le decine percorse per intero.
-     * @param charge le letture di una sola ricarica
+     * Le ricariche vere, dalla più recente. Un collegamento che non fa salire la batteria non è una ricarica, e due
+     * tratti attaccati (app aggiornata, cavo mosso) sono una ricarica sola.
      */
-    fun decades(charge: List<Sample>): List<Decade> {
-        fun reach(level: Int) = charge.firstOrNull { it.level >= level }
-        val from = charge.firstOrNull()?.level ?: return emptyList()
-        return (0..90 step 10).filter { it >= from }.mapNotNull { d ->
-            val a = reach(d) ?: return@mapNotNull null
-            val b = reach(d + 10) ?: return@mapNotNull null
-            Decade(d, b.elapsed - a.elapsed).takeIf { it.ms > 0 }
+    fun charges(s: List<Sample>): List<ChargeLog> {
+        val joined = ArrayList<ChargeSession>()
+        for (b in sessions(s)) {
+            val a = joined.lastOrNull()
+            if (a != null && b.start - a.end <= JOIN && b.fromLevel - a.toLevel in -1..3) joined[joined.lastIndex] = join(a, b)
+            else joined += b
+        }
+        return joined.filter { it.gained >= TOP_UP }.map { x ->
+            val part = slice(s, x.start, x.end)
+            val cuts = listOf(x.fromLevel) + MARKS.filter { it > x.fromLevel && it < x.toLevel } + x.toLevel
+            ChargeLog(x, steps(part, cuts).filter { it.to - it.from >= 3 }, steps(part, (0..100 step 10).filter { it in x.fromLevel..x.toLevel }))
+        }.filter { it.steps.isNotEmpty() }.asReversed()
+    }
+
+    private fun join(a: ChargeSession, b: ChargeSession): ChargeSession {
+        val ta = a.durationMs.toDouble(); val tb = b.durationMs.toDouble()
+        return a.copy(
+            end = b.end, toLevel = b.toLevel, avgW = if (ta + tb > 0) (a.avgW * ta + b.avgW * tb) / (ta + tb) else a.avgW,
+            maxW = max(a.maxW, b.maxW), maxTemp = max(a.maxTemp, b.maxTemp), addedMah = a.addedMah + b.addedMah,
+            points = a.points + b.points, currentMah = a.currentMah + b.currentMah,
+        )
+    }
+
+    /** Tempo tra un livello e il successivo di [cuts], dal primo istante in cui ciascuno viene raggiunto. */
+    private fun steps(charge: List<Sample>, cuts: List<Int>): List<ChargeStep> {
+        val at = cuts.map { l -> charge.firstOrNull { it.level >= l }?.ts }
+        return cuts.indices.drop(1).mapNotNull { i ->
+            val a = at[i - 1] ?: return@mapNotNull null
+            val b = at[i] ?: return@mapNotNull null
+            ChargeStep(cuts[i - 1], cuts[i], b - a).takeIf { it.ms > 0 }
         }
     }
 

@@ -68,7 +68,7 @@ class ScreenshotTest {
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.screenByHour(Analyzer.screenSpans(all), now - 24 * h, now), Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
-            Habits(2 * h, 9 * h, 4, 21), Analyzer.decades(LevelCheck.lastCharge(all)), Analyzer.sessions(all).last(),
+            Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all),
         ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 
@@ -80,6 +80,13 @@ class ScreenshotTest {
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
     @Test fun ricaricaIgnota() = shot("3-ricarica-ignota", state(true, true), Tab.CHARGE)
+    @Test fun ricaricaTempi() {
+        val f = Fake(now - 30 * h, 18.0).run(20, 150.0, false, plugged = 1).run(16, 60.0, false, plugged = 1)
+        f.run(1200, 2.4, false)
+        f.level = 45.0
+        f.run(14, 150.0, false, plugged = 1, watts = { 34.0 }).run(25, 48.0, false, plugged = 1, watts = { 12.0 }).run(40, 3.0, true).add(true)
+        shot("3-ricarica-tempi", state(false, false).copy(live = f.out.last(), charges = Analyzer.charges(f.out)), Tab.CHARGE)
+    }
     @Test fun ricaricaStimata() = shot("3-ricarica-stimata", state(false, true).let { s ->
         s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
     }, Tab.CHARGE)

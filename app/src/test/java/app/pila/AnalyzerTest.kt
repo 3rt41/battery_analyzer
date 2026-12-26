@@ -249,14 +249,29 @@ class AnalyzerTest {
         assertEquals(2, Cells.factor(null, 2)); assertEquals(2, Cells.factor(.63, 2)); assertEquals(1, Cells.factor(.63, 1))
     }
 
-    @Test fun `tempo per ogni decina`() {
-        // 2 punti al minuto fino al 50, poi 1
-        val s = Fake(t0, 25.0).run(5, 5.0, true).also { it.level = 25.0 }.run(13, 120.0, false, plugged = 1).run(28, 60.0, false, plugged = 1).out.filter { !it.onBattery }
-        val d = Analyzer.decades(s)
-        assertEquals(listOf(30, 40, 50, 60), d.map { it.from })
-        assertEquals(5.0, d[0].ms / 60_000.0, 1.0); assertEquals(10.0, d[3].ms / 60_000.0, 1.0)
-        assertTrue(Analyzer.decades(emptyList()).isEmpty())
-        assertTrue(Analyzer.decades(Fake(t0, 41.0).run(10, 60.0, false, plugged = 1).out).isEmpty())
+    @Test fun `tempi di ricarica a 20, 50, 80 e 100`() {
+        // 3 punti al minuto fino al 50, poi 2, poi 1
+        val f = Fake(t0, 14.0).run(12, 180.0, false, plugged = 1).run(15, 120.0, false, plugged = 1).run(40, 60.0, false, plugged = 1).run(5, 5.0, true)
+        val c = Analyzer.charges(f.out).single()
+        assertEquals(listOf(14 to 20, 20 to 50, 50 to 80, 80 to 100), c.steps.map { it.from to it.to })
+        listOf(2.0, 10.0, 15.0, 20.0).zip(c.steps) { m, s -> assertEquals(m, s.ms / 60_000.0, 1.0) }
+        // i 20 minuti attaccato al 100% non contano
+        assertEquals(47.0, c.total.ms / 60_000.0, 1.0)
+        assertEquals((20..90 step 10).toList(), c.decades.map { it.from })
+    }
+
+    @Test fun `finte ricariche scartate, ricarica spezzata ricucita`() {
+        // come dal telefono: attaccato senza caricare, poi 45-86 e 86-100 divisi da un riavvio dell'app
+        val f = Fake(t0, 50.0).run(31, 1.0, false).also { x -> x.out.replaceAll { it.copy(plugged = 2) } }.run(30, 9.0, true)
+        f.level = 45.0
+        f.run(33, 75.0, false, plugged = 1)
+        f.ts += 20_000; f.add(false, plugged = 1, gap = true); f.ts += 40_000
+        f.run(28, 32.0, false, plugged = 1).run(20, 12.0, true)
+        val c = Analyzer.charges(f.out).single()
+        assertEquals(45, c.total.from); assertEquals(100, c.total.to)
+        assertEquals(listOf(45 to 50, 50 to 80, 80 to 100), c.steps.map { it.from to it.to })
+        assertEquals(60.0, c.total.ms / 60_000.0, 2.0)
+        assertTrue(Analyzer.charges(emptyList()).isEmpty())
     }
 
     @Test fun `in background conta il ritmo, non il tempo`() {

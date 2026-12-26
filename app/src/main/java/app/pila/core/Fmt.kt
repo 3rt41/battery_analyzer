@@ -24,12 +24,6 @@ object Fmt {
         }
     }
 
-    /** Durate brevi, coi secondi: 4:30 min. */
-    fun minutes(ms: Long): String {
-        val s = (ms / 1000.0).roundToInt()
-        return if (s >= 3600) duration(ms) else "${s / 60}:${(s % 60).toString().padStart(2, '0')} min"
-    }
-
     /** Una stima non merita il minuto esatto. */
     fun roughly(h: Double): String {
         val step = if (h >= 10) 60 else if (h >= 1) 10 else 5

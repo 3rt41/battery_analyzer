@@ -139,5 +139,13 @@ data class DayScreen(val dayStart: Long, val ms: Long)
 /** Millisecondi di schermo acceso nell'ora che comincia a [start]. */
 data class HourScreen(val start: Long, val ms: Long)
 
-/** Tempo per salire dal [from]% al [from]+10%. */
-data class Decade(val from: Int, val ms: Long)
+/** Tempo per salire dal [from]% al [to]%. */
+data class ChargeStep(val from: Int, val to: Int, val ms: Long) {
+    val perMinute get() = (to - from) / (ms / 60_000.0)
+}
+
+/** Una ricarica con i suoi tempi: [steps] si ferma a 20, 50 e 80%, [decades] a ogni decina. */
+data class ChargeLog(val session: ChargeSession, val steps: List<ChargeStep>, val decades: List<ChargeStep>) {
+    /** Fino al livello raggiunto: il tempo passato attaccato al 100% non conta. */
+    val total get() = ChargeStep(steps.first().from, steps.last().to, steps.sumOf { it.ms })
+}
