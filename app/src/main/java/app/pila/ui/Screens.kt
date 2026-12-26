@@ -1,0 +1,505 @@
+package app.pila.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.SignalCellularAlt1Bar
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import app.pila.core.Analyzer
+import app.pila.core.BackgroundUse
+import app.pila.core.Cause
+import app.pila.core.ChargeAdvisor
+import app.pila.core.ChargeSession
+import app.pila.core.Confidence
+import app.pila.core.DrainStats
+import app.pila.core.Finding
+import app.pila.core.Fit
+import app.pila.core.Fmt
+import app.pila.core.Level
+import app.pila.core.PhoneSpec
+import app.pila.core.Sample
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Quello che le schermate possono chiedere al sistema. */
+class Actions(
+    val grantUsage: () -> Unit = {},
+    val allowBackground: () -> Unit = {},
+    val openApp: (String) -> Unit = {},
+    val select: (Period) -> Unit = {},
+    val openSettings: () -> Unit = {},
+    val openDrain: () -> Unit = {},
+)
+
+// ---------------------------------------------------------------- Ora
+
+@Composable
+fun NowScreen(s: UiState, a: Actions) {
+    val live = s.live ?: return
+    Vessel(live.level, s.charging, Modifier.height(300.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Text(
+                when {
+                    s.charging && live.level >= 100 -> "Carica completa"
+                    s.charging -> "In carica"
+                    else -> "A batteria"
+                },
+                Modifier.weight(1f), style = Pila.strong, color = Color.White,
+            )
+            if (live.currentMa != 0) Text("${Fmt.watts(abs(live.watts))} W", style = Pila.strong, color = Color.White)
+        }
+        Spacer(Modifier.weight(1f))
+        Text("${live.level}%", style = Pila.hero, color = Color.White)
+        Text(outlook(s), style = Pila.body, color = Color.White)
+    }
+    Setup(s, a)
+    val r = s.current ?: return
+    Panel(onClick = a.openDrain) {
+        val l = look(r.verdict.overall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { IconLine(l.icon, l.color, headline(r.verdict.overall), subline(r), style = Pila.title) }
+            Icon(Icons.Rounded.ChevronRight, "Apri i consumi", tint = Pila.colors.muted)
+        }
+    }
+    if (r.stats.totalMs >= 60_000) Panel {
+        Title("Da quando hai staccato il caricatore".takeIf { !s.charging } ?: "Nell'ultima scarica")
+        Gap(18.dp)
+        ScreenSplit(r.stats)
+    }
+    if (s.timeline.size > 1) Panel {
+        Title("Ultime 24 ore")
+        TimeChart(
+            s.timeline.map { Point(it.ts, it.level.toDouble(), it.screenOn, it.gap) }, s.now - 86_400_000, s.now, 100.0, "%",
+            { "${Fmt.time(it.ts)}: ${it.y.roundToInt()}%, schermo ${if (it.lit) "acceso" else "spento"}" },
+            "Livello della batteria; in ambra lo schermo acceso", "Grafico del livello nelle ultime 24 ore", strip = true,
+        )
+    }
+}
+
+private fun outlook(s: UiState): String {
+    val live = s.live!!
+    if (s.charging) return when {
+        live.level >= 100 -> "Puoi staccare il caricatore"
+        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}"
+        else -> "Ricarica ${Fmt.chargeSpeed(max(0.0, live.watts)).lowercase()}"
+    }
+    return Analyzer.hoursLeft(live.level, s.mixedRate)?.let { "Dura ancora circa ${Fmt.roughly(it)}" }
+        ?: "Sto imparando i tuoi consumi"
+}
+
+private fun headline(l: Level) = when (l) {
+    Level.UNKNOWN -> "Sto ancora misurando"
+    Level.LOW -> "Consumo contenuto"
+    Level.NORMAL -> "Consumo normale"
+    Level.HIGH -> "Consumo sopra la norma"
+    Level.SEVERE -> "Consumo eccessivo"
+}
+
+private fun subline(r: DrainReport) = when {
+    r.verdict.overall == Level.UNKNOWN -> "Serve circa mezz'ora di uso a batteria"
+    r.verdict.overall >= Level.HIGH && r.verdict.findings.isNotEmpty() -> r.verdict.findings.first().title
+    r.verdict.overall >= Level.HIGH -> "Apri per i dettagli"
+    else -> "Nessuna anomalia"
+}
+
+@Composable
+private fun Setup(s: UiState, a: Actions) {
+    if (s.current == null) return
+    val c = Pila.colors
+    val (title, text, action, run) = when {
+        !s.access.usage -> Step(
+            "Vuoi sapere quali app consumano?",
+            "Attiva Pila in \"Accesso ai dati di utilizzo\". I dati restano sul telefono.", "Attiva", a.grantUsage,
+        )
+        !s.access.unrestricted -> Step(
+            "Evita buchi nelle misure",
+            "Consenti a Pila di restare attiva in background, altrimenti Android può fermarla.", "Consenti", a.allowBackground,
+        )
+        else -> return
+    }
+    Panel {
+        Text(title, style = Pila.title, color = c.ink)
+        Text(text, Modifier.padding(top = 4.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
+        Button(onClick = run, colors = ButtonDefaults.buttonColors(containerColor = c.ink, contentColor = c.bg)) { Text(action, style = Pila.strong) }
+    }
+}
+
+private data class Step(val title: String, val text: String, val action: String, val run: () -> Unit)
+
+// ------------------------------------------------------------ Consumi
+
+@Composable
+fun DrainScreen(s: UiState, a: Actions) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Period.entries.forEach { p -> Pill(p.label, s.period == p, { a.select(p) }) }
+    }
+    val r = s.selected ?: return
+    val c = Pila.colors
+    val l = look(r.verdict.overall)
+    Panel {
+        IconLine(
+            l.icon, l.color, headline(r.verdict.overall),
+            if (r.verdict.overall == Level.UNKNOWN) "Serve circa mezz'ora di uso a batteria"
+            else "${Fmt.dec(r.stats.totalPct)}% in ${Fmt.duration(r.stats.totalMs)} a batteria",
+            style = Pila.title,
+        )
+        RateScale("Schermo acceso", c.on, r.stats.onRate, Analyzer.ON_LIMITS)
+        RateScale("Schermo spento", c.off, r.stats.offRate, Analyzer.OFF_LIMITS)
+    }
+    if (r.verdict.findings.isNotEmpty()) Panel {
+        Title(if (r.verdict.overall >= Level.HIGH) "Perché" else "Da tenere d'occhio")
+        r.verdict.findings.forEach { f ->
+            IconLine(causeIcon(f), c.high, f.title, f.detail, Modifier.padding(top = 16.dp))
+        }
+    }
+    Panel {
+        Title("App a schermo", if (s.access.usage) "Batteria consumata mentre le usavi" else null)
+        when {
+            !s.access.usage -> {
+                Text("Serve l'accesso ai dati di utilizzo.", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
+                Button(onClick = a.grantUsage, colors = ButtonDefaults.buttonColors(containerColor = c.ink, contentColor = c.bg)) {
+                    Text("Attiva", style = Pila.strong)
+                }
+            }
+            r.apps.isEmpty() -> Text("Ancora nessun dato in questo periodo.", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+            else -> {
+                val top = max(0.1, r.apps.first().pct)
+                r.apps.take(8).forEach { x ->
+                    AppRow(
+                        x.pkg, x.label, "${Fmt.dec(x.pct)}%", (x.pct / top).toFloat(), c.on,
+                        Fmt.duration(x.ms) + (x.rate?.let { ", ${Fmt.dec(it)}% all'ora" } ?: ""), a,
+                    )
+                }
+            }
+        }
+    }
+    if (r.background.isNotEmpty()) Background(r.background, a)
+    if (s.days.any { it.ms > 0 }) Panel {
+        Title("Ore di schermo")
+        DayBars(s.days)
+    }
+}
+
+@Composable
+private fun RateScale(label: String, color: Color, rate: Double?, limits: DoubleArray) {
+    val c = Pila.colors
+    Row(Modifier.padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dot(color)
+        Text(label, Modifier.weight(1f), style = Pila.body, color = c.ink)
+        Text(if (rate != null) "${Fmt.dec(rate)}% all'ora" else "in misura", style = Pila.strong, color = if (rate != null) c.ink else c.muted)
+    }
+    if (rate != null) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
+}
+
+private fun causeIcon(f: Finding) = when (f.cause) {
+    Cause.AWAKE -> Icons.Rounded.Bedtime
+    Cause.SIGNAL -> Icons.Rounded.SignalCellularAlt1Bar
+    Cause.BRIGHTNESS -> Icons.Rounded.BrightnessHigh
+    Cause.APP -> Icons.Rounded.PhoneAndroid
+    Cause.BACKGROUND -> Icons.Rounded.Sync
+    Cause.HEAT -> Icons.Rounded.Thermostat
+    Cause.BASELINE -> Icons.AutoMirrored.Rounded.TrendingUp
+}
+
+@Composable
+private fun Background(list: List<BackgroundUse>, a: Actions) {
+    val c = Pila.colors
+    val precise = list.first().mah != null
+    Panel {
+        if (precise) Title("Conti di Android", "Consumo totale dall'ultima carica completa, background incluso")
+        else Title("Attive in background", "Indizi, non misure: servizi in esecuzione e traffico di rete")
+        val top = if (precise) list.maxOf { it.mah!! } else 1.0
+        list.take(6).forEach { b ->
+            if (precise) AppRow(
+                b.pkg, b.label, "${Fmt.int(b.mah!!)} mAh", (b.mah / top).toFloat(), c.off,
+                if (b.wakeMs > 60_000) "ha tenuto sveglio il telefono per ${Fmt.duration(b.wakeMs)}" else null, a,
+            ) else AppRow(
+                b.pkg, b.label, null, null, c.off,
+                listOfNotNull(
+                    b.serviceMs.takeIf { it >= 60_000 }?.let { "attiva per ${Fmt.duration(it)}" },
+                    b.bytes.takeIf { it >= 1_000_000 }?.let { "${Fmt.bytes(it)} di rete" },
+                ).joinToString(", "), a,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppRow(pkg: String, label: String, value: String?, share: Float?, color: Color, note: String?, a: Actions) {
+    val c = Pila.colors
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = pkg.isNotEmpty(), onClickLabel = "Impostazioni dell'app") { a.openApp(pkg) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AppIcon(pkg)
+        Column(Modifier.weight(1f)) {
+            Row {
+                Text(label, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value != null) Text(value, Modifier.padding(start = 8.dp), style = Pila.strong, color = c.ink)
+            }
+            if (share != null) Box(Modifier.padding(vertical = 5.dp)) { Meter(share, color) }
+            if (!note.isNullOrEmpty()) Text(note, style = Pila.small, color = c.muted)
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(pkg: String) {
+    val ctx = LocalContext.current
+    val bmp by produceState<ImageBitmap?>(null, pkg) {
+        value = if (pkg.isEmpty()) null else withContext(Dispatchers.IO) {
+            runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(120, 120).asImageBitmap() }.getOrNull()
+        }
+    }
+    val b = bmp
+    if (b != null) Image(b, null, Modifier.size(40.dp))
+    else Box(Modifier.size(40.dp).background(Pila.colors.raised, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Android, null, Modifier.size(22.dp), tint = Pila.colors.muted)
+    }
+}
+
+// ------------------------------------------------------------ Ricarica
+
+private val SPEED_LIMITS = doubleArrayOf(6.0, 13.0, 25.0)
+
+@Composable
+fun ChargeScreen(s: UiState, a: Actions) {
+    val c = Pila.colors
+    val live = s.live ?: return
+    val phone = s.facts?.phone
+    val cur = s.sessions.firstOrNull()?.takeIf { s.charging && s.now - it.end < 5 * 60_000 }
+    val shown = if (s.charging) cur else s.sessions.firstOrNull()
+    val w = if (s.charging) max(0.0, live.watts) else shown?.maxW
+
+    if (w == null) Panel {
+        Title("Nessuna ricarica registrata")
+        Text(
+            "Collega il caricatore: qui vedrai i watt in tempo reale e se stai usando tutta la velocità del telefono.",
+            Modifier.padding(top = 4.dp), style = Pila.small, color = c.muted,
+        )
+    } else Panel {
+        Text(
+            when {
+                !s.charging -> "Picco dell'ultima ricarica"
+                live.level >= 100 -> "Carica completa"
+                else -> "Ricarica ${Fmt.chargeSpeed(w).lowercase()}"
+            },
+            style = Pila.title, color = c.ink,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(Fmt.watts(w), Modifier.alignByBaseline(), style = Pila.big, color = c.ink)
+            Text("W", Modifier.alignByBaseline(), style = Pila.screen, color = c.muted)
+        }
+        Gap(8.dp)
+        if (phone != null) {
+            Meter(ChargeAdvisor.share(w, phone).toFloat(), c.energy, 10.dp)
+            Text("Il tuo ${phone.name} arriva a ${phone.maxW} W", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+        } else {
+            Scale(w, SPEED_LIMITS, listOf("Lenta", "Normale", "Veloce", "Ultra"), List(4) { c.energy })
+        }
+    }
+
+    if (phone != null) SpeedCheck(phone, s, live, shown)
+    else Panel(onClick = a.openSettings) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Title("Sai quanti watt regge?", "Non conosco questo modello. Inserisci la potenza massima e ti dirò se la sfrutti tutta.")
+            }
+            Icon(Icons.Rounded.ChevronRight, null, tint = c.muted)
+        }
+    }
+
+    if (s.charging) Panel {
+        Fact("Piena tra", s.msToFull?.let(Fmt::duration) ?: if (live.level >= 100) "Già piena" else "In stima")
+        if (cur != null) Fact("Aggiunti finora", "${live.level - cur.fromLevel}% in ${Fmt.duration(s.now - cur.start)}")
+        Fact("Temperatura", "${Fmt.dec(live.temp / 10.0)} °C")
+        Fact("Corrente e tensione", "${Fmt.int(abs(live.currentMa).toDouble())} mA, ${Fmt.dec(live.mv / 1000.0)} V")
+        Fact("Collegamento", plug(live.plugged))
+    }
+    if (shown != null) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
+
+    val past = s.sessions.drop(if (cur != null) 1 else 0)
+    if (past.size > if (s.charging) 0 else 1) Panel {
+        Title("Ricariche recenti", "Watt medi: utili per confrontare caricatori e cavi")
+        Gap(6.dp)
+        past.take(6).forEach {
+            Fact(Fmt.dayTime(it.start), "${Fmt.watts(it.avgW)} W", "Da ${it.fromLevel}% a ${it.toLevel}% in ${Fmt.duration(it.durationMs)}")
+        }
+    }
+}
+
+/** Il telefono sta prendendo tutto quello che può? Se no, cosa serve. */
+@Composable
+private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSession?) {
+    val c = Pila.colors
+    val r = if (x != null) ChargeAdvisor.judge(
+        phone, if (s.charging) max(x.maxW, live.watts) else x.maxW, x.fromLevel, x.maxTemp, x.plugged, s.offeredW, s.charging,
+    ) else null
+    Panel {
+        if (r != null) {
+            val (icon, tint) = when (r.fit) {
+                Fit.FULL, Fit.CHARGER_OK -> Icons.Rounded.CheckCircle to c.energy
+                Fit.BELOW -> Icons.Rounded.Speed to c.high
+                Fit.CANT_TELL, Fit.WIRELESS -> Icons.Rounded.Info to c.muted
+            }
+            IconLine(icon, tint, r.title, r.detail, style = Pila.title)
+            if (r.fit == Fit.FULL || r.fit == Fit.CHARGER_OK) return@Panel
+            Gap(12.dp)
+        } else Title("Per caricarlo al massimo")
+        val adv = ChargeAdvisor.advice(phone)
+        Need("Caricatore", adv.charger)
+        Need("Cavo", adv.cable)
+        val dual = r?.fit == Fit.BELOW && phone.maxW >= 65
+        (if (dual) "Se usi già quello originale, prova \"Raddoppia la corrente\" nelle impostazioni" else adv.note)?.let {
+            Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+        }
+    }
+}
+
+@Composable
+private fun Need(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(label, Modifier.width(104.dp), style = Pila.body, color = Pila.colors.muted)
+        Text(value, Modifier.weight(1f), style = Pila.strong, color = Pila.colors.ink)
+    }
+}
+
+@Composable
+private fun PowerChart(title: String, x: ChargeSession) {
+    if (x.points.size < 3) return
+    val step = if (x.maxW > 40) 20.0 else if (x.maxW > 10) 10.0 else 4.0
+    Panel {
+        Title(title)
+        TimeChart(
+            x.points.map { Point(it.first, it.second) }, x.points.first().first, x.points.last().first, max(step, ceil(x.maxW / step) * step), " W",
+            { "${Fmt.time(it.ts)}: ${Fmt.watts(it.y)} W" }, "Picco di ${Fmt.watts(x.maxW)} W", "Grafico della potenza di ricarica",
+        )
+    }
+}
+
+private fun plug(p: Int) = when (p) { 1 -> "Presa"; 2 -> "USB"; 4 -> "Wireless"; 8 -> "Dock"; else -> "Altro" }
+
+// -------------------------------------------------------------- Salute
+
+@Composable
+fun HealthScreen(s: UiState) {
+    val c = Pila.colors
+    val h = s.health ?: return
+    val f = s.facts
+    Panel {
+        val p = h.percent
+        if (p == null) {
+            Title(
+                "Salute non ancora misurabile",
+                if (h.designMah == null) "Il telefono non dichiara la capacità di fabbrica. Inseriscila nelle impostazioni."
+                else "Fai una ricarica di almeno 25 punti percentuali: Pila misurerà quanta energia entra davvero.",
+            )
+        } else {
+            val (word, color) = when {
+                p >= 90 -> "Eccellente" to c.energy
+                p >= 80 -> "Buona" to c.energy
+                p >= 70 -> "Usurata" to c.high
+                else -> "Da sostituire" to c.severe
+            }
+            Text(word, style = Pila.title, color = c.ink)
+            Text("$p%", style = Pila.big, color = c.ink)
+            Gap(6.dp)
+            Meter(p / 100f, color, 10.dp)
+            val full = h.fullMah
+            val design = h.designMah
+            if (full != null && design != null) Text(
+                "Oggi contiene ${Fmt.int(full)} mAh dei ${Fmt.int(design)} di fabbrica" +
+                    if (p < 100) ": ha perso il ${100 - p}%" else "",
+                Modifier.padding(top = 12.dp), style = Pila.body, color = c.ink,
+            )
+            Text(
+                when (h.confidence) {
+                    Confidence.OFFICIAL -> "Valore comunicato da Android."
+                    Confidence.GOOD -> "Stima solida: misurata su ${h.measures} ricariche."
+                    else -> "Stima preliminare. Diventa solida dopo due ricariche di almeno 25 punti."
+                },
+                Modifier.padding(top = 4.dp), style = Pila.small, color = c.muted,
+            )
+        }
+    }
+    val trend = s.capacityTrend
+    if (trend.size >= 3 && h.designMah != null) Panel {
+        Title("Capacità nel tempo", "Una misura per ogni ricarica lunga")
+        Gap(8.dp)
+        trend.takeLast(4).asReversed().forEach { (ts, mah) ->
+            Fact(Fmt.dayTime(ts).substringBefore(','), "${Fmt.int(mah)} mAh")
+        }
+    }
+    Panel {
+        if (f?.cycles != null) Fact("Cicli di ricarica", "${f.cycles}", "Dopo 500-1000 cicli è normale scendere all'80%")
+        else Fact("Cicli visti da Pila", Fmt.dec(s.cycles), "Un ciclo equivale a una carica da 0 a 100%")
+        s.live?.let {
+            Fact("Temperatura", "${Fmt.dec(it.temp / 10.0)} °C", tempWord(it.temp))
+        }
+        condition(f?.condition)?.let { Fact("Diagnosi del sistema", it) }
+    }
+    s.habits?.takeIf { it.days >= 2 }?.let { x ->
+        Panel {
+            Title("Cosa la usura", "Negli ultimi ${x.days} giorni")
+            Gap(6.dp)
+            Fact("Sopra i 40 °C", Fmt.duration(x.hotMs), "Il calore è il primo nemico")
+            Fact("Al 100% e ancora in carica", Fmt.duration(x.fullPluggedMs), "Meglio staccare prima, o fermarsi all'80%")
+            Fact("Scesa sotto il 15%", if (x.deepDischarges == 1) "1 volta" else "${x.deepDischarges} volte", "Ricarica prima quando puoi")
+        }
+    }
+}
+
+private fun tempWord(t: Int) = when {
+    t < 100 -> "Fredda: rende meno del solito"
+    t < 370 -> "Nella norma"
+    t < 420 -> "Tiepida"
+    else -> "Troppo calda"
+}
+
+private fun condition(h: Int?) = when (h) {
+    2 -> "Buona"; 3 -> "Surriscaldata"; 4 -> "Guasta"; 5 -> "Sovratensione"; 6 -> "Errore"; 7 -> "Fredda"; else -> null
+}

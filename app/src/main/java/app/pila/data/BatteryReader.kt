@@ -1,0 +1,137 @@
+package app.pila.data
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.telephony.TelephonyManager
+import app.pila.core.PhoneSpec
+import app.pila.core.Phones
+import app.pila.core.Protocol
+import app.pila.core.Sample
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Dati che il sistema dichiara sulla batteria e che non serve registrare nel tempo. */
+data class BatteryFacts(
+    val designMah: Double?,
+    val cycles: Int?,
+    val officialHealth: Int?,
+    val condition: Int,
+    val phone: PhoneSpec? = null,
+)
+
+class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
+    private val bm = ctx.getSystemService(BatteryManager::class.java)
+    private val pm = ctx.getSystemService(PowerManager::class.java)
+    private val tm = ctx.getSystemService(TelephonyManager::class.java)
+
+    private fun intent(): Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+    fun read(screenOn: Boolean = pm.isInteractive, gap: Boolean = false): Sample? {
+        val i = intent() ?: return null
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val raw = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        if (raw < 0) return null
+        val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
+        val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        var mv = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
+        if (mv in 1..20) mv *= 1000 // qualche telefono risponde in volt
+        return Sample(
+            ts = System.currentTimeMillis(),
+            elapsed = SystemClock.elapsedRealtime(),
+            uptime = SystemClock.uptimeMillis(),
+            level = (raw * 100f / scale).roundToInt(),
+            chargeUah = if (charge in 1..40_000_000) charge else 0,
+            currentMa = current(status, screenOn),
+            mv = mv,
+            temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
+            plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
+            screenOn = screenOn,
+            brightness = brightness(),
+            signal = runCatching { if (Build.VERSION.SDK_INT >= 28) tm?.signalStrength?.level else null }.getOrNull() ?: -1,
+            gap = gap,
+        )
+    }
+
+    /**
+     * La specifica dice µA, negativi in uscita, ma unità e segno cambiano da un produttore all'altro.
+     * Il segno si prende dallo stato di carica; l'unità dall'ordine di grandezza: nessun telefono assorbe 20 A.
+     */
+    private fun current(status: Int, screenOn: Boolean): Int {
+        fun usable(v: Int) = v != 0 && v != Int.MIN_VALUE
+        val raw = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf(::usable)
+            ?: bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE).takeIf(::usable) ?: return 0
+        val a = abs(raw.toLong())
+        if (a >= 20_000 && !prefs.microAmps) prefs.microAmps = true
+        // A schermo spento pochi mA reali sono poche migliaia di µA: senza conferme non si può distinguere.
+        if (!prefs.microAmps && a > 6_000 && !screenOn) return 0
+        val ma = (if (prefs.microAmps) a / 1000.0 else a.toDouble()) * if (prefs.dualCell) 2 else 1
+        return (if (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL) ma else -ma).roundToInt()
+    }
+
+    private fun brightness(): Int {
+        val v = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+        return if (v in 0..255) v * 100 / 255 else -1 // scale diverse: meglio ignorarla
+    }
+
+    fun msToFull(): Long? =
+        if (Build.VERSION.SDK_INT >= 28) bm.computeChargeTimeRemaining().takeIf { it > 0 } else null
+
+    fun facts(): BatteryFacts {
+        val i = intent()
+        return BatteryFacts(
+            designMah = prefs.designMah.takeIf { it > 0 }?.toDouble() ?: profileCapacity,
+            cycles = i?.getIntExtra("android.os.extra.CYCLE_COUNT", 0)?.takeIf { it > 0 },
+            officialHealth = officialHealth(),
+            condition = i?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0,
+            phone = phone(),
+        )
+    }
+
+    /** Watt negoziati col caricatore: extra non documentati ma presenti in AOSP, in µA e µV. */
+    fun offeredWatts(): Double? {
+        val i = intent() ?: return null
+        val ua = i.getIntExtra("max_charging_current", -1)
+        val uv = i.getIntExtra("max_charging_voltage", -1)
+        if (ua <= 0 || uv <= 0) return null
+        return (ua / 1e6 * (uv / 1e6)).takeIf { it in 2.0..300.0 }
+    }
+
+    private val knownPhone: PhoneSpec? by lazy {
+        // Xiaomi, OnePlus, realme e altri mettono in MODEL un codice: il nome commerciale sta in queste proprietà.
+        val props = listOf("ro.product.marketname", "ro.vendor.oplus.market.name", "ro.vivo.market.name", "ro.config.marketing_name")
+            .mapNotNull { p ->
+                runCatching { ProcessBuilder("getprop", p).start().inputStream.bufferedReader().use { it.readText().trim() } }.getOrNull()
+            }
+        val device = runCatching { Settings.Global.getString(ctx.contentResolver, "device_name") }.getOrNull()
+        Phones.find(Build.BRAND, (listOf(Build.MODEL) + props + device).filterNot { it.isNullOrBlank() }.map { it!! })
+    }
+
+    private fun phone(): PhoneSpec? {
+        val w = prefs.maxChargeW
+        val k = knownPhone
+        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN)
+    }
+
+    /** BATTERY_PROPERTY_STATE_OF_HEALTH: Android 14+, solo con il permesso della modalità precisa. */
+    private fun officialHealth(): Int? {
+        if (Build.VERSION.SDK_INT < 34) return null
+        return runCatching { bm.getIntProperty(10) }.getOrNull()?.takeIf { it in 1..100 }
+    }
+
+    /** Capacità nominale dichiarata dal produttore nel profilo energetico; 1000 è il segnaposto di AOSP. */
+    val profileCapacity: Double? by lazy {
+        runCatching {
+            @SuppressLint("PrivateApi")
+            val c = Class.forName("com.android.internal.os.PowerProfile")
+            val o = c.getConstructor(Context::class.java).newInstance(ctx)
+            c.getMethod("getBatteryCapacity").invoke(o) as Double
+        }.getOrNull()?.takeIf { it > 1000 }
+    }
+}

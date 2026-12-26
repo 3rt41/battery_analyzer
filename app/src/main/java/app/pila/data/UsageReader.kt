@@ -1,0 +1,157 @@
+package app.pila.data
+
+import android.annotation.SuppressLint
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.os.Process
+import app.pila.core.BackgroundUse
+import app.pila.core.Span
+import java.util.concurrent.TimeUnit
+
+data class UsageTimeline(
+    val foreground: List<Span>,
+    val screen: List<LongRange>,
+    val serviceMs: Map<String, Long>,
+)
+
+/** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
+class UsageReader(private val ctx: Context) {
+    private val pm = ctx.packageManager
+    private val labels = HashMap<String, String>()
+
+    fun granted(): Boolean {
+        val ops = ctx.getSystemService(AppOpsManager::class.java)
+        @Suppress("DEPRECATION")
+        val m = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
+        return m == AppOpsManager.MODE_ALLOWED ||
+            (m == AppOpsManager.MODE_DEFAULT && has(Manifest.permission.PACKAGE_USAGE_STATS))
+    }
+
+    fun preciseGranted() = has(Manifest.permission.BATTERY_STATS) && has(Manifest.permission.DUMP) &&
+        has("android.permission.INTERACT_ACROSS_USERS") && granted()
+
+    private fun has(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    @Synchronized
+    fun label(pkg: String): String = labels.getOrPut(pkg) {
+        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    }
+
+    fun timeline(from: Long, to: Long): UsageTimeline {
+        val fg = ArrayList<Span>()
+        val screen = ArrayList<LongRange>()
+        val service = HashMap<String, Long>()
+        val running = HashMap<String, HashMap<String, Long>>()
+        var pkg: String? = null
+        var cls: String? = null
+        var since = 0L
+        var lit = 0L
+
+        fun close(at: Long) {
+            pkg?.let { if (at > since) fg += Span(it, since, at) }
+            pkg = null
+        }
+        fun dark(at: Long) {
+            if (lit > 0 && at > lit) screen += lit..at
+            lit = 0
+        }
+
+        val events = ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to)
+            ?: return UsageTimeline(fg, screen, service)
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            val t = e.timeStamp
+            when (e.eventType) {
+                ACTIVITY_RESUMED -> {
+                    close(t); pkg = e.packageName; cls = e.className; since = t
+                }
+                ACTIVITY_PAUSED -> if (e.packageName == pkg && e.className == cls) close(t)
+                SCREEN_ON -> lit = t
+                SCREEN_OFF -> { close(t); dark(t) }
+                SHUTDOWN -> { close(t); dark(t); running.clear() }
+                SERVICE_START -> running.getOrPut(e.packageName) { HashMap() }[e.className ?: ""] = t
+                SERVICE_STOP -> running[e.packageName]?.let { m ->
+                    // Conta l'app una volta sola anche con più servizi attivi insieme.
+                    val first = m.values.minOrNull()
+                    m.remove(e.className ?: "")
+                    if (first != null && m.isEmpty()) service.merge(e.packageName, t - first, Long::plus)
+                }
+            }
+        }
+        close(to)
+        dark(to)
+        running.forEach { (p, m) -> m.values.minOrNull()?.let { service.merge(p, to - it, Long::plus) } }
+        service.remove(ctx.packageName)
+        return UsageTimeline(fg, screen, service)
+    }
+
+    /** Indizi sul background: servizi attivi e traffico di rete, le due attività che impediscono il riposo. */
+    fun background(from: Long, to: Long, service: Map<String, Long>): List<BackgroundUse> {
+        val bytes = HashMap<String, Long>()
+        val nsm = ctx.getSystemService(NetworkStatsManager::class.java)
+        @Suppress("DEPRECATION")
+        for (type in intArrayOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) {
+            runCatching {
+                nsm.querySummary(type, null, from, to).use { stats ->
+                    val b = NetworkStats.Bucket()
+                    while (stats.hasNextBucket()) {
+                        stats.getNextBucket(b)
+                        if (b.state == NetworkStats.Bucket.STATE_FOREGROUND) continue
+                        val p = packageOf(b.uid) ?: continue
+                        bytes.merge(p, b.rxBytes + b.txBytes, Long::plus)
+                    }
+                }
+            }
+        }
+        bytes.remove(ctx.packageName)
+        return (bytes.keys + service.keys)
+            .map { BackgroundUse(it, label(it), service[it] ?: 0, bytes[it] ?: 0) }
+            .filter { it.serviceMs >= 10 * 60_000 || it.bytes >= 5_000_000 }
+            .sortedByDescending { it.serviceMs / 60_000.0 + it.bytes / 2_000_000.0 }
+    }
+
+    private fun packageOf(uid: Int): String? {
+        if (uid % 100_000 < Process.FIRST_APPLICATION_UID) return null
+        return pm.getPackagesForUid(uid)?.firstOrNull()
+    }
+
+    /** I conti ufficiali di Android dall'ultima carica completa. Null se non accessibili. */
+    fun precise(): List<BackgroundUse>? {
+        if (!preciseGranted()) return null
+        return runCatching {
+            val proc = ProcessBuilder("/system/bin/dumpsys", "batterystats", "-c").redirectErrorStream(true).start()
+            val stats = try {
+                proc.inputStream.bufferedReader().useLines(BatteryStatsParser::parse)
+            } finally {
+                if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroy()
+            }
+            stats.map { u ->
+                val pkg = packageOf(u.uid)
+                BackgroundUse(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), mah = u.mah, wakeMs = u.wakeMs)
+            }.filter { it.mah!! >= 1 && it.pkg != ctx.packageName }
+                .groupBy { it.label }
+                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah!! }, wakeMs = l.sumOf { it.wakeMs }) }
+                .sortedByDescending { it.mah }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    // Costanti di UsageEvents.Event: alcune sono pubbliche solo da API 28/29, i valori sono sempre gli stessi.
+    @SuppressLint("InlinedApi")
+    private companion object {
+        const val ACTIVITY_RESUMED = 1
+        const val ACTIVITY_PAUSED = 2
+        const val SCREEN_ON = 15
+        const val SCREEN_OFF = 16
+        const val SERVICE_START = 19
+        const val SERVICE_STOP = 20
+        const val SHUTDOWN = 26
+    }
+}

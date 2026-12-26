@@ -1,1 +1,49 @@
-# battery_analyzer
+# Pila
+
+App Android che dice come sta la batteria, se si scarica troppo in fretta e perché. I dati restano sul telefono: l'app non ha il permesso di usare Internet.
+
+![Schermate, con dati di esempio](docs/schermate.png)
+
+- **Ora**: livello, autonomia stimata, watt, giudizio sul consumo, tempo e percentuale usati a schermo acceso e spento.
+- **Consumi**: ritmo in %/ora su una scala di normalità, cause del consumo anomalo, app che pesano di più, ore di schermo degli ultimi 7 giorni.
+- **Ricarica**: watt in tempo reale, confronto con il massimo del telefono, caricatore e cavo che servono per raggiungerlo, storico.
+- **Salute**: capacità attuale rispetto a quella di fabbrica, cicli, abitudini che usurano la batteria.
+- **Avvisi**: limite di carica (80, 85 o 90%), surriscaldamento, consumo anomalo a schermo spento.
+
+## Come misura
+
+| Dato | Metodo |
+|---|---|
+| Consumo a schermo acceso/spento | Letture a ogni cambio di livello, schermo o spina, e ogni 30 s a schermo acceso o in carica. Nessun wakelock |
+| Consumo per app a schermo | Consumo misurato in ogni intervallo, assegnato all'app in primo piano |
+| App in background | Indizi (servizi attivi, traffico di rete); con la modalità precisa, i mAh calcolati da Android |
+| Giudizio | Oltre 15%/h a schermo acceso o 1,5%/h a schermo spento è alto. Conta anche lo scarto dalla propria media (1,6 volte) |
+| Watt | Corrente × tensione alla batteria: circa il 15% in meno di quanto eroga il caricatore |
+| Massimo del telefono | Tabella in `core/Chargers.kt`; per i modelli assenti si inserisce a mano nelle impostazioni |
+| Salute | mAh entrati / punti percentuali saliti, nelle ricariche di almeno 25 punti |
+
+Alcuni telefoni non espongono corrente o contatore di carica: in quel caso mancano i watt o la stima della salute.
+
+## Modalità precisa (facoltativa)
+
+Android non mostra alle app il consumo in background delle altre. Si sblocca una volta sola, da computer con il debug USB attivo:
+
+```
+adb shell pm grant app.pila android.permission.BATTERY_STATS
+adb shell pm grant app.pila android.permission.DUMP
+adb shell pm grant app.pila android.permission.PACKAGE_USAGE_STATS
+adb shell pm grant app.pila android.permission.INTERACT_ACROSS_USERS
+```
+
+## Compilare
+
+Servono JDK 17 o successivo e Android SDK 36. Sul telefono, Android 8.0 o successivo.
+
+```
+./gradlew assembleRelease      # app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest    # logica, e tutte le schermate in app/build/screens
+```
+
+La chiave in `keystore/` è pubblica e serve solo ad aggiornare l'app senza disinstallarla: non usarla per pubblicarla su uno store.
+
+Font Red Hat Display e Red Hat Text, licenza OFL (`licenses/`).

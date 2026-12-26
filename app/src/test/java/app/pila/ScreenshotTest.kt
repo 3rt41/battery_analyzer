@@ -1,0 +1,96 @@
+package app.pila
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import app.pila.core.*
+import app.pila.data.BatteryFacts
+import app.pila.data.Prefs
+import app.pila.ui.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.Calendar
+
+/** Disegna ogni schermata con dati finti: verifica che nessuno stato vada in errore e salva le immagini in build/screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "it-w400dp-h1800dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val now = Calendar.getInstance().apply { set(2026, 11, 20, 18, 40, 0) }.timeInMillis
+    private val h = 3_600_000L
+
+    private fun shot(name: String, s: UiState, tab: Tab, dark: Boolean = true, settings: Boolean = false) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, {}) } }
+        }
+        rule.mainClock.advanceTimeBy(600)
+        val dir = File("build/screens").apply { mkdirs() }
+        val view = rule.activity.findViewById<android.view.View>(android.R.id.content)
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bmp)) }
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun state(bad: Boolean, charging: Boolean): UiState {
+        val off = if (bad) 4.1 else 0.6
+        val f = Fake(now - 24 * h, 62.0).run(180, 12.0, true).run(60, 1.0, false)
+            .run(100, 38.0, false, plugged = 1, temp = 345, watts = { l -> if (l < 55) 27.0 else maxOf(4.0, 27 - (l - 55) * .5) })
+        f.run(420, off, false, awake = if (bad) .68 else .08).run(50, 11.0, true).run(150, off, false).run(75, 9.0, true)
+            .run(120, off, false).run(45, 14.0, true).run(100, off, false).run(30, 10.0, true)
+        while (f.ts < now - (if (charging) 25 * 60_000 else 0)) f.run(10, off, false)
+        if (charging) f.run(25, 52.0, true, plugged = 1, temp = 352, watts = { l -> 24.6 - (l % 7) * .4 })
+        f.add(true, plugged = if (charging) 1 else 0, w = if (charging) 23.8 else 1.9)
+        val all = f.out
+        val r = Analyzer.lastDischarge(all)!!
+        val s = Analyzer.slice(all, r.first, r.last)
+        val d = Analyzer.drain(s, 4700.0)
+        val apps = listOf(
+            AppDrain("a", "Instagram", 78 * 60_000, 15.2), AppDrain("b", "Chrome", 65 * 60_000, 9.4), AppDrain("c", "Google Maps", 24 * 60_000, 7.1),
+            AppDrain("d", "WhatsApp", 38 * 60_000, 4.2), AppDrain("e", "Spotify", 9 * 60_000, 1.1),
+        )
+        val bg = listOf(BackgroundUse("s", "Spotify", 6 * h, 210_000_000), BackgroundUse("g", "Google Foto", 0, 640_000_000), BackgroundUse("m", "Google Maps", 40 * 60_000, 12_000_000))
+            .let { if (charging) it.mapIndexed { i, b -> b.copy(mah = 412.0 / (i + 1), wakeMs = 3 * h / (i * 3 + 1)) } else it }
+        val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg)
+        val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
+        val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
+        return UiState(
+            now, all.last(), if (charging) 48 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
+            d.mixedRate, d.onRate, d.offRate, all, Analyzer.sessions(all).asReversed(), days,
+            Analyzer.health(all, trend.map { it.second }, 5000.0, null), trend, BatteryFacts(5000.0, 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
+            Habits(2 * h, 9 * h, 4, 21), 3.4,
+        )
+    }
+
+    @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)
+    @Test fun oraChiaro() = shot("1-ora-chiaro", state(false, false), Tab.NOW, dark = false)
+    @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
+    @Test fun consumi() = shot("2-consumi", state(true, false), Tab.DRAIN)
+    @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)
+    @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
+    @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
+    @Test fun ricaricaIgnota() = shot("3-ricarica-ignota", state(true, true), Tab.CHARGE)
+    @Test fun salute() = shot("4-salute", state(false, false), Tab.HEALTH)
+    @Test fun impostazioni() = shot("5-impostazioni", state(false, false), Tab.NOW, settings = true)
+
+    private fun first(): UiState {
+        val s = Fake(now, 15.0).add(true, w = 0.0).out
+        val d = Analyzer.drain(s, null)
+        val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
+        return UiState(now, s.last(), access = Access(false, false, false), current = r, selected = r, timeline = s, health = Analyzer.health(s.map { it.copy(chargeUah = 0) }, emptyList(), 5000.0, null))
+    }
+    @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
+    @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)
+    @Test fun primoAvvioRicarica() = shot("0-primo-avvio-ricarica", first(), Tab.CHARGE)
+    @Test fun primoAvvioSalute() = shot("0-primo-avvio-salute", first(), Tab.HEALTH)
+    @Test fun vuoto() = shot("0-vuoto", UiState(now), Tab.NOW)
+}
