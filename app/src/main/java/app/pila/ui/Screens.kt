@@ -109,7 +109,7 @@ fun NowScreen(s: UiState, a: Actions) {
         }
     }
     if (r.stats.totalMs >= 60_000) Panel {
-        Title("Da quando hai staccato il caricatore".takeIf { !s.charging } ?: "Nell'ultima scarica")
+        Title(if (s.charging) "Nell'ultima scarica" else "Dall'ultima ricarica")
         Gap(18.dp)
         ScreenSplit(r.stats)
     }

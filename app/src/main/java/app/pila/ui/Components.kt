@@ -145,36 +145,10 @@ fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content
 }
 
 @Composable
-private fun SplitBar(on: Double, off: Double) {
-    val total = on + off
-    val c = Pila.colors
-    if (total <= 0) {
-        Box(Modifier.fillMaxWidth().height(12.dp).background(c.raised, CircleShape))
-        return
-    }
-    Row(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (on > 0) Box(Modifier.weight((on / total).toFloat().coerceAtLeast(.01f)).height(12.dp).background(c.on))
-        if (off > 0) Box(Modifier.weight((off / total).toFloat().coerceAtLeast(.01f)).height(12.dp).background(c.off))
-    }
-}
-
-@Composable
 fun ScreenSplit(d: DrainStats) {
-    // Due barre: poco tempo a schermo acceso può valere gran parte della batteria.
-    SplitRow("Tempo", d.onMs.toDouble(), d.offMs.toDouble())
-    Gap(12.dp)
-    SplitRow("Batteria", d.onPct, d.offPct)
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Half("Schermo acceso", Pila.colors.on, d.onMs, d.onPct, d.onRate, Modifier.weight(1f))
         Half("Schermo spento", Pila.colors.off, d.offMs, d.offPct, d.offRate, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SplitRow(label: String, on: Double, off: Double) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.width(72.dp), style = Pila.small, color = Pila.colors.muted)
-        SplitBar(on, off)
     }
 }
 

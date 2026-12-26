@@ -71,6 +71,20 @@ class AnalyzerTest {
         assertNull(Analyzer.lastDischarge(Fake(t0, 20.0).run(5, 30.0, true, plugged = 1).out))
     }
 
+    @Test fun `un collegamento breve non azzera la scarica`() {
+        val f = Fake(t0, 50.0).run(60, 50.0, true, plugged = 1)
+        val unplug = f.ts
+        f.run(300, 10.0, true).run(4, 30.0, true, plugged = 1).run(8, 10.0, true).add(true)
+        val r = Analyzer.lastDischarge(f.out)!!
+        assertEquals(unplug, r.first); assertEquals(f.ts, r.last)
+        assertEquals(308 * 60_000L, Analyzer.drain(Analyzer.slice(f.out, r.first, r.last), 4700.0).onMs)
+        // una ricarica vera invece sì
+        f.run(20, 30.0, true, plugged = 1)
+        val again = f.ts
+        f.run(8, 10.0, true)
+        assertEquals(again, Analyzer.lastDischarge(f.out)!!.first)
+    }
+
     @Test fun `attribuisce il consumo all'app in primo piano`() {
         val f = Fake(t0).run(60, 6.0, true).run(60, 24.0, true).add(false)
         val a = Analyzer.apps(f.out, listOf(Span("lettura", t0, t0 + h), Span("gioco", t0 + h, t0 + 2 * h)), 4700.0) { it }

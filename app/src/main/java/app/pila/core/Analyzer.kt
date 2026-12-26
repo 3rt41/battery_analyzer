@@ -17,6 +17,7 @@ object Analyzer {
     val OFF_LIMITS = doubleArrayOf(1.0, 2.5, 4.0)
     private const val HOUR = DrainStats.HOUR
     private const val TICK = 30_000L
+    private const val TOP_UP = 5
     private const val SILENCE = 180_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
@@ -45,14 +46,23 @@ object Analyzer {
         return if (a >= b) emptyList() else s.subList(a, b)
     }
 
-    /** L'ultima scarica: quella in corso, o quella finita quando è stato attaccato il caricatore. */
+    /**
+     * L'ultima scarica: quella in corso, o quella finita quando è stato attaccato il caricatore.
+     * Un collegamento che aggiunge meno di [TOP_UP] punti non è una ricarica, e non la fa ripartire da zero.
+     */
     fun lastDischarge(s: List<Sample>): LongRange? {
         var end = s.lastIndex
         while (end >= 0) {
             while (end >= 0 && !s[end].onBattery) end--
             if (end < 0) return null
             var start = end
-            while (start > 0 && s[start - 1].onBattery) start--
+            while (start > 0) {
+                if (s[start - 1].onBattery) { start--; continue }
+                var plug = start - 1
+                while (plug > 0 && !s[plug - 1].onBattery) plug--
+                if (plug == 0 || s[start].level - s[plug].level >= TOP_UP) break
+                start = plug - 1
+            }
             val stop = if (end < s.lastIndex) end + 1 else end
             val current = end == s.lastIndex
             // Un distacco di pochi minuti durante una ricarica non è una scarica.
