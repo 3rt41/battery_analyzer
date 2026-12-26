@@ -32,6 +32,14 @@ class Prefs(context: Context) {
         get() = p.getBoolean("dualCell", false)
         set(v) = p.edit { putBoolean("dualCell", v) }
 
+    /** Vero quando la correzione è già stata decisa, dall'utente o in automatico. */
+    val dualCellDecided get() = p.contains("dualCell")
+
+    /** Il contatore di carica conta una cella sola: null finché non lo si è verificato. */
+    var halfCounter: Boolean?
+        get() = if (p.contains("halfCounter")) p.getBoolean("halfCounter", false) else null
+        set(v) = p.edit { if (v == null) remove("halfCounter") else putBoolean("halfCounter", v) }
+
     /** Vero quando si è vista una corrente possibile solo se espressa in µA, come da specifica. */
     var microAmps: Boolean
         get() = p.getBoolean("microAmps", false)

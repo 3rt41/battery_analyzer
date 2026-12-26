@@ -258,7 +258,7 @@ object Analyzer {
         val x = s[a]
         val z = s[closing]
         if (z.ts - x.ts < 2 * 60_000 && last != s.lastIndex) return null
-        var wh = 0.0; var ms = 0L; var maxW = 0.0; var maxT = 0
+        var wh = 0.0; var mah = 0.0; var ms = 0L; var maxW = 0.0; var maxT = 0
         val pts = ArrayList<Pair<Long, Double>>(last - a + 1)
         for (k in a..last) {
             val w = max(0.0, s[k].watts)
@@ -268,6 +268,7 @@ object Analyzer {
             if (k < closing && s[k].level < 100) {
                 val dt = s[k + 1].elapsed - s[k].elapsed
                 wh += w * dt / HOUR; ms += dt
+                mah += max(0, s[k].currentMa) * dt / HOUR
             }
         }
         // Nel tratto finale il livello resta 100 mentre la carica sale ancora: falserebbe la capacità.
@@ -275,9 +276,23 @@ object Analyzer {
         val added = if (x.chargeUah > 0 && s[full].chargeUah > 0) (s[full].chargeUah - x.chargeUah) / 1000.0 else 0.0
         return ChargeSession(
             x.ts, z.ts, x.level, z.level, if (ms > 0) wh / (ms / HOUR) else 0.0, maxW, maxT,
-            x.plugged, max(0.0, added), pts,
+            x.plugged, max(0.0, added), pts, mah,
         )
     }
+
+    /**
+     * Vero se la corrente misurata spiega solo metà della carica entrata: il telefono riferisce una cella su due.
+     * Null se la ricarica è troppo corta per dirlo.
+     */
+    fun halvedCurrent(c: ChargeSession, designMah: Double): Boolean? {
+        val points = c.toLevel - c.fromLevel
+        if (points < 12 || c.currentMah <= 0) return null
+        return c.currentMah / (points / 100.0 * designMah) in 0.35..0.62
+    }
+
+    /** Come sopra per il contatore di carica: a [level]% dovrebbe segnare circa quella quota della capacità. */
+    fun halvedCounter(chargeUah: Long, level: Int, designMah: Double): Boolean =
+        level >= 20 && chargeUah / 1000.0 / (level / 100.0 * designMah) in 0.3..0.58
 
     /**
      * @param measured capacità dedotte dalle ricariche passate, dalla più vecchia

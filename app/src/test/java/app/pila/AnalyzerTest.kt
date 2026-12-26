@@ -153,4 +153,21 @@ class AnalyzerTest {
         assertEquals("USB-C PD con PPS da 45 W", ChargeAdvisor.advice(p).charger)
         assertEquals("USB-C PD con PPS da 30 W", ChargeAdvisor.advice(p.copy(maxW = 27)).charger)
     }
+
+    @Test fun `riconosce OPPO Find X5`() {
+        val x = Phones.find("OPPO", listOf("CPH2307"))!!
+        assertEquals("OPPO Find X5", x.name); assertEquals(80, x.maxW); assertEquals(4800, x.designMah); assertTrue(x.maybeDualCell)
+        assertEquals("OPPO Find X5 Pro", Phones.find("OPPO", listOf("CPH2305"))!!.name)
+        assertEquals(x, Phones.find("OPPO", listOf("?", "OPPO Find X5 5G"))); assertEquals(x, Phones.find("OPPO", listOf("Find X5")))
+        assertEquals("SUPERVOOC da 80 W", ChargeAdvisor.advice(x).charger)
+    }
+
+    @Test fun `scopre se la corrente e di una cella sola`() {
+        val f = Fake(t0, 20.0, 4800.0).run(30, 60.0, false, plugged = 1)
+        fun half(s: List<app.pila.core.Sample>) = Analyzer.halvedCurrent(Analyzer.sessions(s).single(), 4800.0)
+        assertEquals(false, half(f.out))
+        assertEquals(true, half(f.out.map { it.copy(currentMa = it.currentMa / 2) }))
+        assertNull(half(f.out.take(6)))
+        assertTrue(Analyzer.halvedCounter(1_104_000, 46, 4800.0)); assertTrue(!Analyzer.halvedCounter(2_050_000, 46, 4800.0))
+    }
 }

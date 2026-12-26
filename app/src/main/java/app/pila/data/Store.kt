@@ -75,6 +75,15 @@ class Store(context: Context) {
     @Synchronized
     fun last(): Sample? { load(); return cache.lastOrNull() }
 
+    /** Corregge le letture già salvate quando si scopre che la corrente era di una cella sola. */
+    @Synchronized
+    fun doubleCurrent() {
+        load()
+        helper.writableDatabase.execSQL("UPDATE sample SET ma = ma * 2")
+        for (i in cache.indices) cache[i] = cache[i].let { it.copy(currentMa = it.currentMa * 2) }
+        _version.value++
+    }
+
     fun addCapacity(sessionStart: Long, mah: Double) {
         helper.writableDatabase.insertWithOnConflict(
             "capacity", null,

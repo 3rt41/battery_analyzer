@@ -6,7 +6,10 @@ import kotlin.math.roundToInt
 /** Cosa deve parlare il caricatore perché il telefono raggiunga il suo massimo. */
 enum class Protocol { PD, PPS, PPS_21V, SUPERVOOC, HYPERCHARGE, TURBOPOWER, HONOR, FLASHCHARGE, UNKNOWN }
 
-data class PhoneSpec(val name: String, val maxW: Int, val protocol: Protocol)
+data class PhoneSpec(val name: String, val maxW: Int, val protocol: Protocol, val designMah: Int? = null) {
+    /** Le ricariche proprietarie da 65 W in su usano di norma due celle in serie, e il telefono può riferirne una sola. */
+    val maybeDualCell get() = maxW >= 65 && protocol !in setOf(Protocol.PD, Protocol.PPS, Protocol.PPS_21V)
+}
 
 data class ChargerAdvice(val charger: String, val cable: String, val note: String?)
 
@@ -68,6 +71,11 @@ object Phones {
             Triple("XQ-EC", "Xperia 1 VI", 30), Triple("XQ-DQ", "Xperia 1 V", 30), Triple("XQ-CT", "Xperia 1 IV", 30), Triple("XQ-DE", "Xperia 5 V", 30),
         )
         codes(Protocol.SUPERVOOC, Triple("CPH2449", "OnePlus 11", 100), Triple("CPH2581", "OnePlus 12", 100), Triple("CPH2653", "OnePlus 13", 100))
+        // Verificati sulle schede tecniche OPPO.
+        byCode["CPH2307"] = PhoneSpec("OPPO Find X5", 80, Protocol.SUPERVOOC, 4800)
+        byCode["CPH2305"] = PhoneSpec("OPPO Find X5 Pro", 80, Protocol.SUPERVOOC, 5000)
+        byCode["CPH2371"] = PhoneSpec("OPPO Find X5 Lite", 65, Protocol.SUPERVOOC, 4500)
+        for (c in listOf("CPH2307", "CPH2305", "CPH2371")) byCode.getValue(c).let { byName[key(it.name)] = it }
         names(
             Protocol.PPS, "Pixel",
             "6=21,6 Pro=23,6a=18,7=21,7 Pro=23,7a=18,8=27,8 Pro=30,8a=18,Fold=21,9=27,9 Pro=27,9 Pro XL=37,9 Pro Fold=21,9a=23," +
@@ -92,7 +100,7 @@ object Phones {
             "8T=65,9=65,9 Pro=65,10 Pro=80,10T=150,11=100,12=100,12R=100,13=100,13R=80,15=120,Nord 2=65,Nord 3=80,Nord 4=100,Nord 5=80," +
                 "Nord CE 3 Lite=67,Nord CE4=100,Nord CE4 Lite=80,Nord CE5=80",
         )
-        names(Protocol.SUPERVOOC, "OPPO", "Find X3 Pro=65,Find X5 Pro=80,Find X8=80,Find X8 Pro=80,Reno10=67,Reno11=67,Reno12=80,Reno13=80")
+        names(Protocol.SUPERVOOC, "OPPO", "Find X3 Pro=65,Find X8=80,Find X8 Pro=80,Reno10=67,Reno11=67,Reno12=80,Reno13=80")
         names(Protocol.SUPERVOOC, "realme", "GT 2 Pro=65,GT3=240,GT 6=120,GT 7 Pro=120,11 Pro+=100,12 Pro+=67,13 Pro+=80")
         names(
             Protocol.TURBOPOWER, "motorola",

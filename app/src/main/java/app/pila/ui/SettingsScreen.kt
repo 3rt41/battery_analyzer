@@ -3,6 +3,7 @@ package app.pila.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,14 +57,14 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         val auto = s.facts?.designMah?.takeIf { prefs.designMah == 0 }
         NumberField(
             "Capacità di fabbrica (mAh)", auto?.let { "Automatica: ${Fmt.int(it)}" } ?: "Es. 5000",
-            "Serve a calcolare il degrado", prefs.designMah, 500..30_000,
+            auto?.let { "Rilevata: ${Fmt.int(it)} mAh. Serve a calcolare il degrado" } ?: "Serve a calcolare il degrado", prefs.designMah, 500..30_000,
         ) { prefs.designMah = it; onChanged() }
         val phone = s.facts?.phone?.takeIf { prefs.maxChargeW == 0 }
         NumberField(
             "Ricarica massima (W)", phone?.let { "Automatica: ${it.maxW}" } ?: "Es. 45",
-            phone?.let { "Riconosciuto: ${it.name}" } ?: "La trovi nella scheda tecnica del telefono", prefs.maxChargeW, 5..300,
+            phone?.let { "${it.name}: ${it.maxW} W" } ?: "Modello ${Build.MODEL} non riconosciuto, la trovi nella scheda tecnica", prefs.maxChargeW, 5..300,
         ) { prefs.maxChargeW = it; onChanged() }
-        Toggle("Raddoppia la corrente", "Solo se i watt risultano circa la metà del vero, come su alcuni telefoni a doppia cella", prefs.dualCell) {
+        Toggle("Raddoppia la corrente", "Per i telefoni a doppia cella. Sui modelli conosciuti Pila decide da sola alla prima ricarica", prefs.dualCell) {
             prefs.dualCell = it; onChanged()
         }
     }

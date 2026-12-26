@@ -393,8 +393,8 @@ private fun SpeedCheck(phone: PhoneSpec, s: UiState, live: Sample, x: ChargeSess
         val adv = ChargeAdvisor.advice(phone)
         Need("Caricatore", adv.charger)
         Need("Cavo", adv.cable)
-        val dual = r?.fit == Fit.BELOW && phone.maxW >= 65
-        (if (dual) "Se usi già quello originale, prova \"Raddoppia la corrente\" nelle impostazioni" else adv.note)?.let {
+        val dual = r?.fit == Fit.BELOW && phone.maybeDualCell
+        (if (dual) "Se usi già quello originale, aspetta: dopo 12 punti di ricarica Pila verifica se il telefono dichiara solo metà dei watt" else adv.note)?.let {
             Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
         }
     }

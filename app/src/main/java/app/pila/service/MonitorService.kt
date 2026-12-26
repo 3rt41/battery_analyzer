@@ -78,6 +78,7 @@ class MonitorService : Service() {
             val prev = app.store.last()
             // Un riavvio rapido del servizio non interrompe la serie.
             val gap = prev != null && System.currentTimeMillis() - prev.ts > 3 * 60_000
+            checkDualCell()
             app.battery.read(gap = gap)?.let(::store)
             schedule()
         }
@@ -104,6 +105,7 @@ class MonitorService : Service() {
         val changed = p == null || p.level != s.level || p.plugged != s.plugged || p.screenOn != s.screenOn
         if (!force && !changed && s.elapsed - p!!.elapsed < 20_000) return
         store(s)
+        if (!s.onBattery) checkDualCell()
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
         if (p == null || p.screenOn != s.screenOn || p.plugged != s.plugged) schedule()
@@ -119,6 +121,16 @@ class MonitorService : Service() {
         handler.removeCallbacks(tick)
         val s = last ?: return
         if (s.screenOn || !s.onBattery) handler.postDelayed(tick, 30_000)
+    }
+
+    /** Alla prima ricarica utile scopre da solo se i watt vanno raddoppiati. */
+    private fun checkDualCell() {
+        if (app.prefs.dualCellDecided || app.battery.phone()?.maybeDualCell != true) return
+        val design = app.battery.designMah() ?: return
+        val recent = Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 2 * 86_400_000L)
+        val halved = Analyzer.sessions(recent).lastOrNull()?.let { Analyzer.halvedCurrent(it, design) } ?: return
+        app.prefs.dualCell = halved
+        if (halved) app.store.doubleCurrent()
     }
 
     private fun chargeEnded() {

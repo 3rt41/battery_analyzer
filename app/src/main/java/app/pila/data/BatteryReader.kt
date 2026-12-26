@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import app.pila.core.Analyzer
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
@@ -38,6 +39,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val raw = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         if (raw < 0) return null
+        val level = (raw * 100f / scale).roundToInt()
         val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
         val charge = bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         var mv = i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
@@ -46,8 +48,8 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             ts = System.currentTimeMillis(),
             elapsed = SystemClock.elapsedRealtime(),
             uptime = SystemClock.uptimeMillis(),
-            level = (raw * 100f / scale).roundToInt(),
-            chargeUah = if (charge in 1..40_000_000) charge else 0,
+            level = level,
+            chargeUah = if (charge in 1..40_000_000) counter(charge, level) else 0,
             currentMa = current(status, screenOn),
             mv = mv,
             temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
@@ -58,6 +60,20 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             gap = gap,
         )
     }
+
+    /** Sui telefoni a doppia cella il contatore può riguardarne una sola: si decide una volta e non si cambia più idea. */
+    private fun counter(charge: Long, level: Int): Long {
+        if (prefs.halfCounter == null && level >= 20) {
+            val design = designMah()
+            if (design != null && knownPhone != null) {
+                prefs.halfCounter = knownPhone!!.maybeDualCell && Analyzer.halvedCounter(charge, level, design)
+            }
+        }
+        return if (prefs.halfCounter == true) charge * 2 else charge
+    }
+
+    fun designMah(): Double? =
+        prefs.designMah.takeIf { it > 0 }?.toDouble() ?: knownPhone?.designMah?.toDouble() ?: profileCapacity
 
     /**
      * La specifica dice µA, negativi in uscita, ma unità e segno cambiano da un produttore all'altro.
@@ -86,7 +102,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     fun facts(): BatteryFacts {
         val i = intent()
         return BatteryFacts(
-            designMah = prefs.designMah.takeIf { it > 0 }?.toDouble() ?: profileCapacity,
+            designMah = designMah(),
             cycles = i?.getIntExtra("android.os.extra.CYCLE_COUNT", 0)?.takeIf { it > 0 },
             officialHealth = officialHealth(),
             condition = i?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0,
@@ -113,10 +129,10 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         Phones.find(Build.BRAND, (listOf(Build.MODEL) + props + device).filterNot { it.isNullOrBlank() }.map { it!! })
     }
 
-    private fun phone(): PhoneSpec? {
+    fun phone(): PhoneSpec? {
         val w = prefs.maxChargeW
         val k = knownPhone
-        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN)
+        return if (w == 0) k else PhoneSpec(k?.name ?: Build.MODEL, w, k?.protocol ?: Protocol.UNKNOWN, k?.designMah)
     }
 
     /** BATTERY_PROPERTY_STATE_OF_HEALTH: Android 14+, solo con il permesso della modalità precisa. */

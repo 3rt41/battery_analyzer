@@ -92,6 +92,8 @@ data class ChargeSession(
     val plugged: Int,
     val addedMah: Double,
     val points: List<Pair<Long, Double>>,
+    /** mAh entrati secondo la corrente misurata, fino al 100%. */
+    val currentMah: Double = 0.0,
 ) {
     val durationMs get() = end - start
     /** Capacità piena dedotta da mAh entrati / punti percentuali saliti. */
