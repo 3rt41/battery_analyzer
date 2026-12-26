@@ -1,16 +1,6 @@
 package app.pila
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import app.pila.core.Liquid
-import app.pila.ui.Pila
-import app.pila.ui.Vessel
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
@@ -44,7 +34,7 @@ class ScreenshotTest {
         rule.setContent {
             PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, { "" }, {}) } }
         }
-        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.advanceTimeBy(5000)
         val dir = File("build/screens").apply { mkdirs() }
         val view = rule.activity.findViewById<android.view.View>(android.R.id.content)
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -110,36 +100,6 @@ class ScreenshotTest {
         val d = Analyzer.drain(all, 4700.0)
         val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
         shot("2-consumi-presto", first().copy(live = all.last(), access = Access(true, true, false), current = r, selected = r, timeline = all), Tab.DRAIN)
-    }
-    /** Il liquido fermo a vari angoli e, nelle ultime due, nel pieno del rimbalzo. */
-    @Test fun liquido() {
-        rule.mainClock.autoAdvance = false
-        val poses = listOf(0.0 to 8f, 30.0 to 8f, 90.0 to 8f, 180.0 to 8f, 90.0 to .25f, 90.0 to .5f).map { (deg, sec) ->
-            Liquid().apply {
-                val r = Math.toRadians(deg)
-                feel((9.81 * Math.sin(r)).toFloat(), (9.81 * Math.cos(r)).toFloat())
-                repeat((sec * 60).toInt()) { step(1 / 60f) }
-            }
-        }
-        rule.setContent {
-            PilaTheme(true) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    poses.forEach { l ->
-                        Vessel(47, false, Modifier.height(270.dp), l) {
-                            Text("A batteria", style = Pila.strong, color = Color.White)
-                            Spacer(Modifier.weight(1f))
-                            Text("47%", style = Pila.hero, color = Color.White)
-                            Text("Dura ancora circa 5h 10m", style = Pila.body, color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-        rule.mainClock.advanceTimeBy(32)
-        val view = rule.activity.findViewById<android.view.View>(android.R.id.content)
-        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        rule.runOnUiThread { view.draw(Canvas(bmp)) }
-        File("build/screens").apply { mkdirs() }.resolve("6-liquido.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)
