@@ -16,6 +16,7 @@ import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
 import app.pila.core.LevelCheck
+import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
 import app.pila.core.Rest
 import app.pila.core.Stretch
@@ -80,6 +81,8 @@ data class UiState(
     val charges: List<ChargeLog> = emptyList(),
     val cost: OwnCost? = null,
     val normal: List<NormalApp> = emptyList(),
+    /** Percentuale con i decimali, solo mentre sale. */
+    val rising: LiveLevel? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -118,7 +121,12 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             val plugged = s != null && !s.onBattery
             val full = if (plugged) pila.battery.msToFull() else null
             val offered = if (plugged) pila.battery.offeredWatts() else null
-            _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, offeredW = offered) }
+            val rising = if (!plugged) null else {
+                val v = _state.value
+                val past = pila.store.samples(s!!.ts - 3 * 3_600_000L).filter { it.elapsed < s.elapsed }
+                LiveLevel.of(past + s, v.health?.fullMah ?: v.facts?.designMah)
+            }
+            _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, offeredW = offered, rising = rising) }
             delay(if (plugged) 1500 else 5000)
         }
     }

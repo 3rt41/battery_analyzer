@@ -1,6 +1,7 @@
 package app.pila
 
 import app.pila.core.DozeMark
+import app.pila.core.LiveLevel
 import app.pila.core.Use
 import app.pila.core.Rest
 import app.pila.core.Busy
@@ -129,6 +130,28 @@ class AnalyzerTest {
         days(1).let { assertEquals(Level.SEVERE, it.off); assertEquals(Level.HIGH, it.overall); assertEquals("Per ora è un episodio", it.findings.last().title) }
         days(4).let { assertEquals(Level.SEVERE, it.overall); assertEquals("Si ripete da giorni", it.findings.last().title) }
         assertEquals(Level.NORMAL, days(0).overall)
+    }
+
+    @Test fun `la percentuale con i decimali segue la carica vera`() {
+        // corrente dichiarata dimezzata: si calibra sugli scatti già visti
+        for (k in listOf(1.0, .5, 0.0)) {
+            val f = Fake(t0, 40.4).run(30, 1.0, false)
+            val a = f.out.size
+            f.run(20, 72.0, false, plugged = 1, watts = { 13.0 * k })
+            for (n in a + 6 until f.out.size) {
+                val v = LiveLevel.of(f.out.take(n + 1), 4700.0)!!
+                val real = f.out[n].chargeUah / 47_000.0
+                assertEquals("k=$k", real, v.percent, .9); assertEquals(f.out[n].level, v.percent.toInt()); assertEquals(1.2, v.perMinute, .35)
+                // tra una lettura e l'altra sale, ma non supera lo scatto
+                assertTrue(v.at(v.at + 10_000) >= v.percent); assertEquals(v.level + .99, v.at(v.at + 3_600_000), 1e-9)
+            }
+        }
+        assertEquals(67.42, LiveLevel(67, 67.10, 1.2, t0).after(67.42, t0), 1e-9)
+        assertEquals(67.70, LiveLevel(67, 67.10, 1.2, t0).after(67.42, t0 + 30_000), 1e-9)
+        val f = Fake(t0, 40.4).run(3, 72.0, false, plugged = 1)
+        assertEquals(42, LiveLevel.of(f.out, 4700.0)!!.level)
+        assertEquals(null, LiveLevel.of(Fake(t0, 50.0).run(5, 5.0, true).out, 4700.0))
+        assertEquals(null, LiveLevel.of(Fake(t0, 100.0).run(5, 5.0, true, plugged = 1).out, 4700.0))
     }
 
     @Test fun `quanto costa ogni periodo della curva`() {

@@ -38,6 +38,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,9 +72,11 @@ import app.pila.core.FitReport
 import app.pila.core.Fmt
 import app.pila.core.Level
 import app.pila.core.LevelCheck
+import app.pila.core.LiveLevel
 import app.pila.core.PhoneSpec
 import app.pila.core.Sample
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -103,7 +114,7 @@ fun NowScreen(s: UiState, a: Actions) {
             if (w > 0) Text("${Fmt.watts(w)} W", style = Pila.strong, color = Color.White)
         }
         Spacer(Modifier.weight(1f))
-        Text("${live.level}%", style = Pila.hero, color = Color.White)
+        Percent(live.level, s.rising)
         Text(outlook(s), style = Pila.body, color = Color.White)
     }
     Setup(s, a)
@@ -126,11 +137,39 @@ fun NowScreen(s: UiState, a: Actions) {
     }
 }
 
+/** In carica scorre con due decimali; altrimenti è il numero intero del telefono. */
+@Composable
+private fun Percent(level: Int, rising: LiveLevel?) {
+    val r = rising?.takeIf { it.level == level }
+    if (r == null) {
+        Text("$level%", style = Pila.hero, color = Color.White)
+        return
+    }
+    val latest by rememberUpdatedState(r)
+    var shown by remember(level) { mutableDoubleStateOf(r.percent) }
+    LaunchedEffect(level) {
+        while (true) {
+            shown = latest.after(shown, System.currentTimeMillis())
+            delay(200)
+        }
+    }
+    val cents = (shown * 100 + 1e-6).toInt()
+    Text(
+        buildAnnotatedString {
+            append("${cents / 100}")
+            withStyle(SpanStyle(fontSize = Pila.hero.fontSize * .5f)) { append(",${(cents % 100).toString().padStart(2, '0')}%") }
+        },
+        // Cifre tutte larghe uguali: scorrendo non fanno ballare il testo.
+        Modifier.clearAndSetSemantics { contentDescription = "$level%" }, style = Pila.hero.copy(fontFeatureSettings = "tnum"), color = Color.White, maxLines = 1,
+    )
+}
+
 private fun outlook(s: UiState): String {
     val live = s.live!!
     if (s.charging) return when {
         live.level >= 100 -> "Puoi staccare il caricatore"
-        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}"
+        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}" + (s.rising?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
+        s.rising != null -> "+${Fmt.dec2(s.rising.perMinute)}% al minuto"
         else -> "Ricarica ${Fmt.chargeSpeed(s.chargeW).lowercase()}"
     }
     return Analyzer.hoursLeft(live.level, s.mixedRate)?.let { "Dura ancora circa ${Fmt.roughly(it)}" }

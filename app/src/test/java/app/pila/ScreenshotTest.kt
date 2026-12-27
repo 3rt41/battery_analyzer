@@ -81,6 +81,7 @@ class ScreenshotTest {
     }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)
+    @Test fun oraCaricaDecimali() = shot("1-ora-decimali", state(false, true).let { it.copy(rising = LiveLevel(it.live!!.level, it.live!!.level + .42, 1.23, System.currentTimeMillis() + 3_600_000)) }, Tab.NOW)
     @Test fun oraTratto() {
         val s = state(false, false)
         rule.mainClock.autoAdvance = false

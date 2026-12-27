@@ -15,6 +15,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 | Dato | Metodo |
 |---|---|
 | Consumo a schermo acceso/spento | Letture a ogni cambio di livello, schermo, spina o doze, ogni 2 minuti a schermo acceso e ogni 30 s in carica. Nessun wakelock, nessuna sveglia |
+| Decimali in ricarica | Android dà solo percentuali intere: i decimali sono stimati dalla carica entrata dopo l'ultimo scatto e si riallineano a ogni scatto |
 | Doze | Gli avvisi di Android quando entra ed esce dal doze, leggero (da Android 13) e profondo. Si registra da quando Pila è attiva: il passato non è ricostruibile |
 | App normali | Il tempo in cui l'app segnata lavora a schermo spento, o è a schermo, esce dal giudizio, dalla media e dagli avvisi. Il consumo totale resta scritto |
 | Consumo di Pila | Tempo di processore del processo mentre l'app non è aperta, in Impostazioni |
