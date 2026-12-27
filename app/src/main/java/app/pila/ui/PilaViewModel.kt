@@ -8,16 +8,17 @@ import app.pila.PilaApp
 import app.pila.core.Analyzer
 import app.pila.core.AppDrain
 import app.pila.core.BackgroundUse
+import app.pila.core.Busy
 import app.pila.core.ChargeSession
 import app.pila.core.DayScreen
 import app.pila.core.ChargeLog
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
-import app.pila.core.HourScreen
 import app.pila.core.LevelCheck
 import app.pila.core.OwnCost
 import app.pila.core.Rest
+import app.pila.core.Stretch
 import app.pila.core.Sample
 import app.pila.core.Verdict
 import app.pila.data.BatteryFacts
@@ -41,9 +42,14 @@ data class DrainReport(
     val verdict: Verdict,
     val apps: List<AppDrain>,
     val background: List<BackgroundUse>,
-    /** Periodi di doze, dal più recente. */
-    val rests: List<Rest> = emptyList(),
+    /** Come [stats] ma senza il tempo delle app che per l'utente è normale che consumino: è ciò che si giudica. */
+    val judged: DrainStats = stats,
+    /** Nomi delle app lasciate fuori dal giudizio, a schermo acceso e spento. */
+    val spared: Pair<List<String>, List<String>> = emptyList<String>() to emptyList(),
 )
+
+/** Un'app che l'utente ha segnato come normale. */
+data class NormalApp(val pkg: String, val label: String)
 
 data class UiState(
     val now: Long,
@@ -59,8 +65,9 @@ data class UiState(
     val onRate: Double? = null,
     val offRate: Double? = null,
     val timeline: List<Sample> = emptyList(),
-    /** Schermo acceso ora per ora, nelle stesse 24 ore di [timeline]. */
-    val hours: List<HourScreen> = emptyList(),
+    /** I periodi d'uso, di pausa e di ricarica nelle stesse 24 ore di [timeline], e quelli di doze. */
+    val stretches: List<Stretch> = emptyList(),
+    val rests: List<Rest> = emptyList(),
     val sessions: List<ChargeSession> = emptyList(),
     /** Riguarda l'ultima ricarica, in corso o conclusa. */
     val check: LevelCheck? = null,
@@ -71,9 +78,8 @@ data class UiState(
     val habits: Habits? = null,
     /** Le ricariche vere, dalla più recente. */
     val charges: List<ChargeLog> = emptyList(),
-    /** Da quando Pila registra il doze. */
-    val dozeSince: Long? = null,
     val cost: OwnCost? = null,
+    val normal: List<NormalApp> = emptyList(),
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -90,6 +96,12 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(p: Period) { period.value = p }
     fun refresh() { refresh.value++ }
+
+    /** Segna o toglie un'app tra quelle che è normale che consumino. */
+    fun normal(pkg: String, yes: Boolean) {
+        pila.prefs.normal = pila.prefs.normal.let { if (yes) it + pkg else it - pkg }
+        refresh()
+    }
 
     suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
         val all = pila.store.samples()
@@ -135,7 +147,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         fun reset() { at = 0 }
     }
     private val official = Slow { pila.usage.precise() }
-    private val week = Slow { System.currentTimeMillis().let { pila.usage.timeline(it - 7 * DAY, it).screen } }
+    private val week = Slow { System.currentTimeMillis().let { pila.usage.timeline(it - 7 * DAY, it) } }
 
     private fun analyze(p: Period) {
         val now = System.currentTimeMillis()
@@ -148,20 +160,27 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val last = Analyzer.lastDischarge(all) ?: (now..now)
         if (!usage) { official.reset(); week.reset() }
         val precise = if (usage) official.get() else null
-        val marks = pila.store.doze()
-        val doze = Analyzer.doze(marks, all, now)
+        val normal = pila.prefs.normal
+        val habitual = if (usage && normal.isNotEmpty()) week.get()?.busy(normal) ?: Busy() else Busy()
 
         fun report(from: Long, to: Long): DrainReport {
             val s = Analyzer.slice(all, from, to)
             val stats = Analyzer.drain(s, full)
-            val base = Analyzer.drain(Analyzer.slice(all, from - 14 * DAY, from), full)
             val t = if (usage) pila.usage.timeline(from, to) else null
+            val skip = if (t != null) habitual + t.busy(normal) else habitual
+            val judged = if (normal.isEmpty()) stats else Analyzer.drain(s, full, skip)
+            val base = Analyzer.drain(Analyzer.slice(all, from - 14 * DAY, from), full, skip)
             val apps = if (t != null) Analyzer.apps(s, t.foreground, full, pila.usage::label) else emptyList()
             // I conti di Android partono dall'ultima carica completa: valgono solo per la scarica in corso.
             val counted = precise?.takeIf { from == last.first }
             val bg = counted?.map { it.copy(pct = if (full != null) it.mah!! / full * 100 else null) }
                 ?: if (t != null) Analyzer.background(s, pila.usage.background(from, to, t.service), t.service, full) else emptyList()
-            return DrainReport(stats, Analyzer.verdict(stats, base, apps, bg, Analyzer.history(all, to, full)), apps, bg, Analyzer.rests(doze, all, from, to, full))
+            val verdict = Analyzer.verdict(judged, base, apps.filter { it.pkg !in normal }, bg.filter { it.pkg !in normal }, Analyzer.history(all, to, full, skip))
+            fun names(pkgs: Collection<String>, less: Boolean) = if (less) pkgs.filter { it in normal }.map(pila.usage::label).distinct().sorted() else emptyList()
+            return DrainReport(
+                stats, verdict, apps, bg, judged,
+                names(apps.map { it.pkg }, stats.onMs - judged.onMs > 60_000) to names(t?.service?.keys.orEmpty(), stats.offMs - judged.offMs > 60_000),
+            )
         }
 
         val current = report(last.first, last.last)
@@ -173,10 +192,10 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val usual = Analyzer.drain(Analyzer.slice(all, now - 7 * DAY), full)
         // Lo storico di sistema copre anche i giorni prima dell'installazione, il nostro i vuoti del sistema.
         val own = Analyzer.screenByDay(Analyzer.screenSpans(all), now, 7)
-        val sys = if (usage) Analyzer.screenByDay(week.get().orEmpty(), now, 7) else own
+        val sys = if (usage) Analyzer.screenByDay(week.get()?.screen.orEmpty(), now, 7) else own
         val days = own.zip(sys) { a, b -> if (a.ms >= b.ms) a else b }
-        val today = (if (usage) pila.usage.timeline(now - DAY, now).screen else emptyList())
-            .ifEmpty { Analyzer.screenSpans(Analyzer.slice(all, now - DAY)) }
+        val day = Analyzer.slice(all, now - DAY)
+        val rests = Analyzer.rests(Analyzer.doze(pila.store.doze(), all, now), all, now - DAY, now, full)
         val sessions = Analyzer.sessions(all).asReversed().take(20)
         // Il controllo dei watt vale sull'ultima ricarica che ha davvero caricato, o su quella in corso.
         val plugged = all.lastOrNull()?.onBattery == false
@@ -192,11 +211,12 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 mixedRate = current.stats.mixedRate ?: usual.mixedRate,
                 onRate = current.stats.onRate ?: usual.onRate,
                 offRate = current.stats.offRate ?: usual.offRate,
-                timeline = Analyzer.slice(all, now - DAY), hours = Analyzer.screenByHour(today, now - DAY, now),
+                timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), dozeSince = marks.firstOrNull()?.ts, cost = pila.ownCost(),
+                habits = Analyzer.habits(all), cost = pila.ownCost(),
+                normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }
     }

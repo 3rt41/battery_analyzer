@@ -22,6 +22,7 @@ object Analyzer {
     private val MARKS = listOf(20, 50, 80)
     private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
+    private const val PAUSE = 10 * 60_000L
     private const val MAINTENANCE = 20 * 60_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
@@ -99,16 +100,42 @@ object Analyzer {
     private fun drop(a: Sample, b: Sample, fullMah: Double?, counter: Boolean): Double =
         if (counter) (a.chargeUah - b.chargeUah) / 1000.0 / fullMah!! * 100 else (a.level - b.level).toDouble()
 
-    fun drain(s: List<Sample>, fullMah: Double?): DrainStats {
+    /** Quanta parte di un intervallo resta fuori da [spans]. Va interrogata in ordine di tempo. */
+    private class Outside(spans: List<LongRange>) {
+        private val merged = ArrayList<LongRange>()
+        private var i = 0
+
+        init {
+            for (x in spans.sortedBy { it.first }) {
+                val l = merged.lastOrNull()
+                if (l != null && x.first <= l.last) merged[merged.lastIndex] = l.first..max(l.last, x.last) else merged += x
+            }
+        }
+
+        fun share(a: Long, b: Long): Double {
+            if (b <= a) return 1.0
+            while (i < merged.size && merged[i].last <= a) i++
+            var k = i; var busy = 0L
+            while (k < merged.size && merged[k].first < b) { busy += min(merged[k].last, b) - max(merged[k].first, a); k++ }
+            return 1 - busy.toDouble() / (b - a)
+        }
+    }
+
+    /** @param skip periodi da non contare, perché l'utente ha detto che lì il consumo è normale */
+    fun drain(s: List<Sample>, fullMah: Double?, skip: Busy = Busy()): DrainStats {
+        val outOn = Outside(skip.on); val outOff = Outside(skip.off)
         val counter = counterUsable(s, fullMah)
         var onMs = 0L; var offMs = 0L; var awake = 0L
         var on = 0.0; var off = 0.0
         var brightSum = 0.0; var brightMs = 0L
         var weakMs = 0L; var signalMs = 0L
         var maxTemp = 0
-        intervals(s) { a, b, dt ->
+        intervals(s) { a, b, all ->
             if (!a.onBattery) return@intervals
-            val pct = drop(a, b, fullMah, counter)
+            val share = (if (a.screenOn) outOn else outOff).share(a.ts, b.ts)
+            val dt = (all * share).toLong()
+            if (dt <= 0) return@intervals
+            val pct = drop(a, b, fullMah, counter) * share
             maxTemp = max(maxTemp, max(a.temp, b.temp))
             if (a.signal >= 0) {
                 signalMs += dt
@@ -119,7 +146,7 @@ object Analyzer {
                 if (a.brightness >= 0) { brightSum += a.brightness.toDouble() * dt; brightMs += dt }
             } else {
                 offMs += dt; off += pct
-                awake += (b.uptime - a.uptime).coerceIn(0, dt)
+                awake += ((b.uptime - a.uptime).coerceIn(0, all) * share).toLong()
             }
         }
         return DrainStats(
@@ -256,11 +283,11 @@ object Analyzer {
     }
 
     /** Quanti degli ultimi giorni, fino a [until], hanno avuto un consumo sopra la norma misurato abbastanza a lungo. */
-    fun history(s: List<Sample>, until: Long, fullMah: Double?): History {
+    fun history(s: List<Sample>, until: Long, fullMah: Double?, skip: Busy = Busy()): History {
         var on = 0; var off = 0
         repeat(History.DAYS) { k ->
             val end = until - k * History.DAY
-            val d = drain(slice(s, end - History.DAY, end), fullMah)
+            val d = drain(slice(s, end - History.DAY, end), fullMah, skip)
             if (d.onReady && classify(d.onRate, ON_LIMITS) >= Level.HIGH) on++
             if (d.offReady && classify(d.offRate, OFF_LIMITS) >= Level.HIGH) off++
         }
@@ -521,18 +548,31 @@ object Analyzer {
         }.filter { it.ms >= 5 * 60_000 }.asReversed()
     }
 
-    /** Schermo acceso in ogni ora dell'orologio tra [from] e [to]; la prima e l'ultima possono essere parziali. */
-    fun screenByHour(spans: List<LongRange>, from: Long, to: Long, tz: TimeZone = TimeZone.getDefault()): List<HourScreen> {
-        val hour = 3_600_000L
-        val shift = tz.getOffset(to) % hour
-        var a = (from + shift) / hour * hour - shift
-        val out = ArrayList<HourScreen>()
-        while (a < to) {
-            val lo = max(a, from); val hi = min(a + hour, to)
-            out += HourScreen(a, spans.sumOf { max(0L, min(it.last, hi) - max(it.first, lo)) })
-            a += hour
+    /**
+     * Spezza la curva in periodi d'uso, pause e ricariche. Due usi separati da meno di [PAUSE] sono lo stesso periodo:
+     * nessuno distingue una curva fatta di trenta sbloccate.
+     */
+    fun stretches(s: List<Sample>, rests: List<Rest>, fullMah: Double?): List<Stretch> {
+        val counter = counterUsable(s, fullMah)
+        val out = ArrayList<Stretch>()
+        for (i in 1 until s.size) {
+            val a = s[i - 1]; val b = s[i]
+            if (b.gap || b.elapsed <= a.elapsed || b.ts <= a.ts) continue
+            val use = if (!a.onBattery) Use.CHARGE else if (a.screenOn) Use.ON else Use.OFF
+            val on = if (use == Use.ON) b.ts - a.ts else 0
+            val d = if (use == Use.CHARGE) (b.level - a.level).toDouble() else drop(a, b, fullMah, counter)
+            val p = out.lastOrNull()?.takeIf { it.end == a.ts }
+            if (p?.use == use) { out[out.lastIndex] = p.copy(end = b.ts, toLevel = b.level, pct = p.pct + d, onMs = p.onMs + on); continue }
+            val q = out.getOrNull(out.size - 2)
+            if (use == Use.ON && p?.use == Use.OFF && p.end - p.start < PAUSE && q?.use == Use.ON && q.end == p.start) {
+                out.removeAt(out.lastIndex)
+                out[out.lastIndex] = q.copy(end = b.ts, toLevel = b.level, pct = q.pct + p.pct + d, onMs = q.onMs + on)
+            } else out += Stretch(use, a.ts, b.ts, a.level, b.level, d, on)
         }
-        return out
+        return out.map { x ->
+            val doze = if (x.use != Use.OFF) 0 else rests.sumOf { r -> min(r.ms, max(0L, min(r.end, x.end) - max(r.start, x.start))) }
+            x.copy(pct = max(0.0, x.pct), dozeMs = doze)
+        }
     }
 
     fun screenSpans(s: List<Sample>): List<LongRange> {

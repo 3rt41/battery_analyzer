@@ -1,6 +1,9 @@
 package app.pila
 
 import app.pila.core.DozeMark
+import app.pila.core.Use
+import app.pila.core.Rest
+import app.pila.core.Busy
 import app.pila.core.Analyzer
 import app.pila.core.BackgroundUse
 import app.pila.core.CapacityMeasure
@@ -128,14 +131,30 @@ class AnalyzerTest {
         assertEquals(Level.NORMAL, days(0).overall)
     }
 
-    @Test fun `schermo ora per ora, i tocchi brevi restano brevi`() {
-        val utc = TimeZone.getTimeZone("UTC")
-        val from = t0 / h * h + h / 2 // mezza ora: prima e ultima colonna parziali
-        val wakes = (0 until 12).map { from + h / 2 + it * 300_000L }.map { it..it + 5_000 }
-        val b = Analyzer.screenByHour(wakes + listOf(from + 2 * h..from + 3 * h), from, from + 4 * h, utc)
-        assertEquals(5, b.size); assertEquals(0L, b[0].ms); assertEquals(60_000L, b[1].ms)
-        assertEquals(h / 2, b[2].ms); assertEquals(h / 2, b[3].ms); assertEquals(0L, b[4].ms)
-        assertEquals(b[0].start % h, 0L)
+    @Test fun `quanto costa ogni periodo della curva`() {
+        val m = 60_000L
+        // due usi separati da una pausa di 5 minuti sono uno solo; poi notte, uso breve, ricarica
+        val s = Fake(t0, 80.0).run(30, 12.0, true).run(5, 1.0, false).run(20, 12.0, true).run(300, 0.6, false).run(10, 12.0, true).run(30, 60.0, false, plugged = 1).add(false).out
+        val rest = Rest(t0 + 100 * m, t0 + 300 * m, 180 * m, 10 * m, 2.0)
+        val r = Analyzer.stretches(s, listOf(rest), 4700.0)
+        assertEquals(listOf(Use.ON, Use.OFF, Use.ON, Use.CHARGE), r.map { it.use })
+        assertEquals(50 * m, r[0].onMs); assertEquals(55 * m, r[0].end - r[0].start); assertEquals(10.1, r[0].pct, .1)
+        assertEquals(3.0, r[1].pct, .1); assertEquals(190 * m, r[1].dozeMs)
+        assertEquals(2.0, r[2].pct, .1); assertEquals(30.0, r[3].pct, 1.0)
+        for (i in 1 until r.size) assertEquals(r[i - 1].end, r[i].start)
+    }
+
+    @Test fun `le app normali restano fuori dal giudizio, il resto no`() {
+        val music = t0..t0 + 3 * h
+        fun judged(rest: Double): Verdict {
+            val s = Fake(t0).run(180, 5.0, false).run(300, rest, false).add(false).out
+            val d = Analyzer.drain(s, 4700.0, Busy(off = listOf(music, t0 + h..t0 + 2 * h)))
+            assertEquals(5 * h, d.offMs); assertEquals(rest, d.offRate!!, .1)
+            // a schermo acceso la stessa app non toglie nulla
+            assertEquals(8 * h, Analyzer.drain(s, 4700.0, Busy(on = listOf(music))).offMs)
+            return Analyzer.verdict(d, null, emptyList(), emptyList(), Analyzer.history(s, s.last().ts, 4700.0, Busy(off = listOf(music))))
+        }
+        assertEquals(Level.LOW, judged(0.8).off); assertEquals(Level.SEVERE, judged(4.5).off)
     }
 
     @Test fun `il silenzio a schermo acceso non conta come schermo`() {

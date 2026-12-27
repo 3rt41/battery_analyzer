@@ -53,6 +53,11 @@ class Prefs(context: Context) {
         get() = p.getBoolean("microAmps", false)
         set(v) = p.edit { putBoolean("microAmps", v) }
 
+    /** App per cui consumare è normale, scelte dall'utente. */
+    var normal: Set<String>
+        get() = p.getStringSet("normal", null)?.toSet() ?: emptySet()
+        set(v) = p.edit { putStringSet("normal", v) }
+
     var lastDrainAlert: Long
         get() = p.getLong("lastDrainAlert", 0)
         set(v) = p.edit { putLong("lastDrainAlert", v) }

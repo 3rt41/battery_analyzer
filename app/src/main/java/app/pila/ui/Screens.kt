@@ -80,6 +80,8 @@ class Actions(
     val select: (Period) -> Unit = {},
     val openSettings: () -> Unit = {},
     val openDrain: () -> Unit = {},
+    /** L'app può consumare senza che sia un problema, oppure non più. */
+    val normal: (String, Boolean) -> Unit = { _, _ -> },
 )
 
 // ---------------------------------------------------------------- Ora
@@ -120,21 +122,7 @@ fun NowScreen(s: UiState, a: Actions) {
     }
     if (s.timeline.size > 1) Panel {
         Title("Ultime 24 ore")
-        TimeChart(
-            s.timeline.map { Point(it.ts, it.level.toDouble(), it.gap) }, s.now - 86_400_000, s.now, 100.0, "%",
-            { p ->
-                "${Fmt.time(p.ts)}: ${p.y.roundToInt()}%" + (s.hours.lastOrNull { it.start <= p.ts }
-                    ?.let { ". Schermo ${Fmt.duration(it.ms)} tra le ${Fmt.time(it.start)} e le ${Fmt.time(it.start + 3_600_000)}" } ?: "")
-            },
-            "Schermo acceso ${Fmt.duration(s.hours.sumOf { it.ms })} in tutto", "Grafico del livello nelle ultime 24 ore, con i minuti di schermo di ogni ora",
-            hours = s.hours, height = 180.dp,
-        )
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dot(Pila.colors.energy)
-            Text("Batteria", Modifier.padding(end = 12.dp), style = Pila.small, color = Pila.colors.muted)
-            Dot(Pila.colors.on)
-            Text("Schermo, minuti per ora", style = Pila.small, color = Pila.colors.muted)
-        }
+        DayChart(s.timeline, s.stretches, s.rests, s.now - 86_400_000, s.now)
     }
 }
 
@@ -207,16 +195,19 @@ fun DrainScreen(s: UiState, a: Actions) {
             else "${Fmt.dec(r.stats.totalPct)}% in ${Fmt.duration(r.stats.totalMs)} a batteria",
             style = Pila.title,
         )
-        RateScale("Schermo acceso", c.on, r.stats.onRate, r.stats.onReady, Analyzer.ON_LIMITS, "mezz'ora")
-        RateScale("Schermo spento", c.off, r.stats.offRate, r.stats.offReady, Analyzer.OFF_LIMITS, "2 ore")
+        RateScale("Schermo acceso", c.on, r.judged.onRate, r.judged.onReady, Analyzer.ON_LIMITS, "mezz'ora", r.spared.first, r.stats.onRate)
+        RateScale("Schermo spento", c.off, r.judged.offRate, r.judged.offReady, Analyzer.OFF_LIMITS, "2 ore", r.spared.second, r.stats.offRate)
     }
     if (r.verdict.findings.isNotEmpty()) Panel {
         Title(if (r.verdict.overall >= Level.HIGH) "Perché" else "Da tenere d'occhio")
         r.verdict.findings.forEach { f ->
             IconLine(causeIcon(f), c.high, f.title, f.detail, Modifier.padding(top = 16.dp))
+            // Il tasto sta sotto il testo, allineato a lui e non all'icona.
+            f.pkg?.takeIf { it.isNotEmpty() }?.let { p ->
+                Box(Modifier.padding(start = 36.dp, top = 8.dp)) { Pill("Per me è normale", false, { a.normal(p, true) }) }
+            }
         }
     }
-    Doze(r, s.dozeSince)
     Panel {
         Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
         when {
@@ -239,57 +230,17 @@ fun DrainScreen(s: UiState, a: Actions) {
             }
         }
     }
-    if (r.background.isNotEmpty()) Background(r.background, r.stats, a)
+    if (r.background.isNotEmpty()) Background(r, s.normal.map { it.pkg }, a)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         DayBars(s.days)
     }
 }
 
-/** Quando Android ha messo il telefono a riposo, periodo per periodo. */
-@Composable
-private fun Doze(r: DrainReport, since: Long?) {
-    val c = Pila.colors
-    val asleep = r.stats.awakeOffShare?.let { ((1 - it) * 100).roundToInt() }
-    if (since == null && asleep == null) return
-    Panel {
-        Title("Doze", "Il riposo di Android, a telefono fermo e schermo spento")
-        Gap(6.dp)
-        val total = r.rests.sumOf { it.ms }
-        if (total > 0) Fact(
-            "In doze", Fmt.duration(total),
-            if (r.stats.offMs > 0) "${(total * 100.0 / r.stats.offMs).roundToInt().coerceAtMost(100)}% del tempo a schermo spento" else null,
-        )
-        if (asleep != null) Fact("Processore addormentato", "$asleep%", "Del tempo a schermo spento, doze o no")
-        r.rests.take(4).forEach { x ->
-            val kind = when {
-                x.lightMs < 60_000 -> "Profondo"
-                x.deepMs < 60_000 -> "Leggero"
-                else -> "Profondo ${Fmt.duration(x.deepMs)}, leggero ${Fmt.duration(x.lightMs)}"
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Dot(c.off)
-                Column(Modifier.weight(1f)) {
-                    Text("${Fmt.dayTime(x.start)} - ${Fmt.time(x.end)}", style = Pila.body, color = c.ink)
-                    Text("$kind. Batteria -${Fmt.dec(x.pct)}%", style = Pila.small, color = c.muted)
-                }
-                Text(Fmt.duration(x.ms), style = Pila.strong, color = c.ink)
-            }
-        }
-        val note = when {
-            since == null -> "I periodi compaiono qui da quando Pila comincia a registrarli."
-            since > r.stats.from + 60_000 -> "Periodi registrati da ${Fmt.dayTime(since).lowercase()}."
-            r.rests.isEmpty() -> "Nessun periodo di doze: scatta da solo quando il telefono resta fermo, a schermo spento e non in carica."
-            else -> null
-        }
-        if (note != null) Text(note, Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted)
-    }
-}
-
 private const val NEEDED = "Serve mezz'ora a schermo acceso o 2 ore a schermo spento"
 
 @Composable
-private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean, limits: DoubleArray, needed: String) {
+private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean, limits: DoubleArray, needed: String, spared: List<String>, whole: Double?) {
     val c = Pila.colors
     Row(Modifier.padding(top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Dot(color)
@@ -297,6 +248,10 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
         Text(if (rate != null) "${Fmt.dec(rate)}% all'ora" else "in misura", style = Pila.strong, color = if (rate != null && ready) c.ink else c.muted)
     }
     if (rate != null && !ready) Text("Presto per giudicare: serve almeno $needed", style = Pila.small, color = c.muted)
+    if (spared.isNotEmpty()) Text(
+        "Senza ${spared.joinToString(" e ")}" + (whole?.let { ". Tutto compreso: ${Fmt.dec(it)}% all'ora" } ?: ""),
+        Modifier.padding(bottom = 8.dp), style = Pila.small, color = c.muted,
+    )
     if (rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
 }
 
@@ -312,8 +267,10 @@ private fun causeIcon(f: Finding) = when (f.cause) {
 }
 
 @Composable
-private fun Background(list: List<BackgroundUse>, d: DrainStats, a: Actions) {
+private fun Background(r: DrainReport, normal: List<String>, a: Actions) {
     val c = Pila.colors
+    val list = r.background
+    val d = r.stats
     if (list.first().mah != null) {
         val hours = d.totalMs / DrainStats.HOUR
         Panel {
@@ -329,7 +286,7 @@ private fun Background(list: List<BackgroundUse>, d: DrainStats, a: Actions) {
         }
         return
     }
-    val heavy = list.filter { it.weighs }.take(5)
+    val heavy = list.filter { it.weighs && it.pkg !in normal }.take(5)
     if (heavy.isEmpty()) return
     Panel {
         Title("In background", "Quanto cala la batteria a schermo spento mentre l'app lavora")
@@ -338,6 +295,8 @@ private fun Background(list: List<BackgroundUse>, d: DrainStats, a: Actions) {
                 b.pkg, b.label, "${Fmt.dec(b.rate!!)}% all'ora", (b.rate / heavy.maxOf { it.rate!! }).toFloat(), c.off,
                 "${Fmt.dec(b.pct!!)}% in ${Fmt.duration(b.offMs)}. Quando non lavora: ${Fmt.dec(b.restRate!!)}% all'ora", a,
             )
+            // Se l'app è già tra le cause qui sopra, il tasto è lì.
+            if (r.verdict.findings.none { it.pkg == b.pkg }) Box(Modifier.padding(start = 54.dp, bottom = 4.dp)) { Pill("Per me è normale", false, { a.normal(b.pkg, true) }) }
         }
     }
 }

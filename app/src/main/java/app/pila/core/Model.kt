@@ -136,9 +136,6 @@ data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: 
 
 data class DayScreen(val dayStart: Long, val ms: Long)
 
-/** Millisecondi di schermo acceso nell'ora che comincia a [start]. */
-data class HourScreen(val start: Long, val ms: Long)
-
 /** Tempo per salire dal [from]% al [to]%; [watts] è la potenza media in batteria in quel tratto. */
 data class ChargeStep(val from: Int, val to: Int, val ms: Long, val watts: Double? = null) {
     val perMinute get() = (to - from) / (ms / 60_000.0)
@@ -164,4 +161,19 @@ data class Rest(val start: Long, val end: Long, val deepMs: Long, val lightMs: L
 /** Tempo di processore usato da Pila in [ms] trascorsi in background. */
 data class OwnCost(val cpuMs: Long, val ms: Long) {
     val share get() = if (ms < 10 * 60_000) null else cpuMs.toDouble() / ms
+}
+
+enum class Use { ON, OFF, CHARGE }
+
+/** Un tratto della curva: quanto ha consumato (o caricato) il telefono in un solo periodo d'uso, di pausa o di ricarica. */
+data class Stretch(
+    val use: Use, val start: Long, val end: Long, val fromLevel: Int, val toLevel: Int, val pct: Double,
+    /** Schermo acceso, senza le brevi pause che non spezzano il periodo. */
+    val onMs: Long = 0,
+    val dozeMs: Long = 0,
+)
+
+/** Quando lavoravano le app che per l'utente è normale che consumino: a schermo e a schermo spento. */
+data class Busy(val on: List<LongRange> = emptyList(), val off: List<LongRange> = emptyList()) {
+    operator fun plus(b: Busy) = Busy(on + b.on, off + b.off)
 }

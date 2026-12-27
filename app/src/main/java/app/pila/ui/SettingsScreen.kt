@@ -57,6 +57,16 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         Toggle("Batteria troppo calda", "Da 45 °C in su", prefs.heatAlert) { prefs.heatAlert = it }
         Toggle("Consumo anomalo a riposo", "A schermo spento, solo se si ripete da giorni", prefs.drainAlert) { prefs.drainAlert = it }
     }
+    if (s.normal.isNotEmpty()) Panel {
+        Title("App normali per te", "Il tempo in cui lavorano non conta nel giudizio e negli avvisi")
+        Gap(4.dp)
+        s.normal.forEach { n ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(n.label, Modifier.weight(1f).padding(end = 12.dp), style = Pila.body, color = c.ink)
+                Pill("Togli", false, { a.normal(n.pkg, false) })
+            }
+        }
+    }
     Panel {
         Title("Misure")
         val auto = s.facts?.designMah?.takeIf { prefs.designMah == 0 }

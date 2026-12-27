@@ -24,6 +24,7 @@ import app.pila.MainActivity
 import app.pila.PilaApp
 import app.pila.R
 import app.pila.core.Analyzer
+import app.pila.core.Busy
 import app.pila.core.CapacityMeasure
 import app.pila.core.CellScale
 import app.pila.core.Cells
@@ -250,9 +251,14 @@ class MonitorService : Service() {
     private fun standbyDrain(now: Sample) {
         val recent = app.store.samples(now.ts - 16 * 3_600_000L)
         val from = recent.subList(0, recent.lastIndex).indexOfLast { it.screenOn || !it.onBattery } + 1
-        val d = Analyzer.drain(recent.subList(from, recent.size), full())
+        val pause = recent.subList(from, recent.size)
+        if (!Analyzer.standbyAnomaly(Analyzer.drain(pause, full()))) return
+        // Chi ascolta musica a schermo spento consuma, ed è giusto così: quel tempo non conta.
+        val normal = app.prefs.normal
+        val skip = if (normal.isEmpty() || !app.usage.granted()) Busy() else app.usage.timeline(now.ts - History.DAYS * History.DAY, now.ts).busy(normal)
+        val d = Analyzer.drain(pause, full(), skip)
         // Una pausa storta capita: si disturba solo se succede da giorni.
-        if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, full()).offDays >= History.REPEATED) {
+        if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, full(), skip).offDays >= History.REPEATED) {
             app.prefs.lastDrainAlert = now.ts
             alert(4, "Consumo anomalo a schermo spento", "${Fmt.dec(d.offPct)}% in ${Fmt.duration(d.offMs)}. Apri Pila per vedere la causa.")
         }

@@ -4,8 +4,8 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 
 ![Schermate, con dati di esempio](docs/schermate.png)
 
-- **Ora**: livello, autonomia stimata, watt, giudizio sul consumo, tempo e percentuale usati a schermo acceso e spento.
-- **Consumi**: ritmo in %/ora su una scala di normalità, cause del consumo anomalo, periodi di doze, app che pesano di più, ore di schermo degli ultimi 7 giorni.
+- **Ora**: livello, autonomia stimata, watt, giudizio sul consumo, tempo e percentuale usati a schermo acceso e spento. La curva delle 24 ore è colorata per schermo acceso, spento, doze e ricarica: toccando un tratto si legge quanto è costato.
+- **Consumi**: ritmo in %/ora su una scala di normalità, cause del consumo anomalo, app che pesano di più, app da considerare normali, ore di schermo degli ultimi 7 giorni.
 - **Ricarica**: watt in tempo reale, confronto con il massimo del telefono, caricatore e cavo che servono per raggiungerlo, storico.
 - **Salute**: capacità attuale rispetto a quella di fabbrica, cicli, abitudini che usurano la batteria.
 - **Avvisi**: limite di carica (80, 85 o 90%), surriscaldamento, consumo anomalo a schermo spento.
@@ -16,6 +16,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 |---|---|
 | Consumo a schermo acceso/spento | Letture a ogni cambio di livello, schermo, spina o doze, ogni 2 minuti a schermo acceso e ogni 30 s in carica. Nessun wakelock, nessuna sveglia |
 | Doze | Gli avvisi di Android quando entra ed esce dal doze, leggero (da Android 13) e profondo. Si registra da quando Pila è attiva: il passato non è ricostruibile |
+| App normali | Il tempo in cui l'app segnata lavora a schermo spento, o è a schermo, esce dal giudizio, dalla media e dagli avvisi. Il consumo totale resta scritto |
 | Consumo di Pila | Tempo di processore del processo mentre l'app non è aperta, in Impostazioni |
 | Consumo per app a schermo | Consumo misurato in ogni intervallo, assegnato all'app in primo piano |
 | App in background | Calo a schermo spento mentre l'app ha un servizio attivo, confrontato con quando non lavora; con la modalità precisa, i conti di Android |

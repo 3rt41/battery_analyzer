@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.height
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import app.pila.core.*
 import app.pila.data.BatteryFacts
 import app.pila.data.Prefs
@@ -34,6 +37,10 @@ class ScreenshotTest {
         rule.setContent {
             PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, { "" }, {}) } }
         }
+        save(name)
+    }
+
+    private fun save(name: String) {
         rule.mainClock.advanceTimeBy(5000)
         val dir = File("build/screens").apply { mkdirs() }
         val view = rule.activity.findViewById<android.view.View>(android.R.id.content)
@@ -61,20 +68,60 @@ class ScreenshotTest {
         )
         val bg = listOf(BackgroundUse("s", "Spotify", 210_000_000, offMs = 6 * h, pct = 22.8, rate = 3.8, restRate = 1.1), BackgroundUse("m", "Google Maps", 12_000_000, offMs = h, pct = 2.9, rate = 2.9, restRate = 1.9))
             .let { if (charging) it.mapIndexed { i, b -> b.copy(mah = 412.0 / (i + 1), pct = 8.8 / (i + 1), wakeMs = 3 * h / (i * 3 + 1)) } else it }
-        val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg, listOf(
-            Rest(now - 5 * h, now - 4 * h, 0, 38 * 60_000, .4), Rest(now - 17 * h, now - 11 * h, 5 * h + 12 * 60_000, 31 * 60_000, 2.6),
-        ))
+        val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg)
+        val rests = listOf(Rest(now - 19 * h, now - 14 * h, 4 * h + 12 * 60_000, 31 * 60_000, 2.6))
         val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
-            d.mixedRate, d.onRate, d.offRate, all, Analyzer.screenByHour(Analyzer.screenSpans(all), now - 24 * h, now), Analyzer.sessions(all).asReversed(), null, days,
+            d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
-            Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), now - 48 * h, OwnCost(9_400, 9 * h),
+            Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
         ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)
+    @Test fun oraTratto() {
+        val s = state(false, false)
+        rule.mainClock.autoAdvance = false
+        for (u in listOf(Use.ON, Use.OFF)) assert(s.stretches.any { it.use == u })
+        rule.setContent {
+            PilaTheme(true) {
+                androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    for (p in listOf(s.stretches.filter { it.use == Use.ON }.maxBy { it.pct }, s.stretches.maxBy { it.dozeMs }))
+                        Panel { Title("Ultime 24 ore"); DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now, p.start) }
+                }
+            }
+        }
+        save("1-ora-tratto")
+    }
+    @Test fun `toccare la curva sceglie il periodo`() {
+        val s = state(false, false)
+        rule.setContent { PilaTheme(true) { Panel { DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now) } } }
+        val chart = rule.onNodeWithContentDescription("Livello della batteria", substring = true)
+        fun at(ts: Long, act: TouchInjectionScope.(Offset) -> Unit) = chart.performTouchInput {
+            val left = 36.dp.toPx()
+            act(Offset(left + (ts - (now - 24 * h)) / (24f * h) * (width - left), height * .5f))
+        }
+        val doze = s.stretches.maxBy { it.dozeMs }
+        at((doze.start + doze.end) / 2) { click(it) }
+        rule.onNodeWithText("Schermo spento, ${Fmt.time(doze.start)} - ${Fmt.time(doze.end)}").assertExists()
+        rule.onNodeWithText("in doze", substring = true).assertExists()
+        // trascinando si passa agli altri periodi, un secondo tocco deseleziona
+        val use = s.stretches.first { it.use == Use.ON }
+        at((use.start + use.end) / 2) { down(it + Offset(200f, 0f)); moveTo(it + Offset(100f, 0f)); moveTo(it); up() }
+        rule.onNodeWithText("Schermo acceso, ${Fmt.time(use.start)} - ${Fmt.time(use.end)}").assertExists()
+        at((use.start + use.end) / 2) { click(it) }
+        rule.onNodeWithText("Tocca un tratto della curva").assertExists()
+    }
+    /** Spotify segnata come normale: il giudizio cambia, il numero vero resta scritto. */
+    @Test fun consumiNormale() {
+        val s = state(true, false)
+        val r = s.selected!!
+        val judged = r.stats.copy(offMs = r.stats.offMs / 2, offPct = r.stats.offPct * .2, awakeOffMs = r.stats.awakeOffMs / 8)
+        val bg = r.background.filter { it.pkg != "s" }
+        shot("2-consumi-normale", s.copy(normal = listOf(NormalApp("s", "Spotify")), selected = r.copy(verdict = Analyzer.verdict(judged, null, r.apps, bg), judged = judged, spared = emptyList<String>() to listOf("Spotify"))), Tab.DRAIN)
+    }
     @Test fun oraChiaro() = shot("1-ora-chiaro", state(false, false), Tab.NOW, dark = false)
     @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
     @Test fun consumi() = shot("2-consumi", state(true, false), Tab.DRAIN)
@@ -95,7 +142,7 @@ class ScreenshotTest {
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun salute() = shot("4-salute", state(false, false), Tab.HEALTH)
     @Test fun saluteDubbia() = shot("4-salute-dubbia", state(true, false).copy(capacityTrend = emptyList()), Tab.HEALTH)
-    @Test fun impostazioni() = shot("5-impostazioni", state(false, false), Tab.NOW, settings = true)
+    @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
 
     private fun first(): UiState {
         val s = Fake(now, 15.0).add(true, w = 0.0).out

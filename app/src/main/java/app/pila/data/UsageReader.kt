@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
 import app.pila.core.BackgroundUse
+import app.pila.core.Busy
 import app.pila.core.Span
 import java.util.concurrent.TimeUnit
 
@@ -20,7 +21,9 @@ data class UsageTimeline(
     val screen: List<LongRange>,
     /** Quando ogni app aveva un servizio attivo in primo piano. */
     val service: Map<String, List<LongRange>>,
-)
+) {
+    fun busy(pkgs: Set<String>) = Busy(foreground.filter { it.pkg in pkgs }.map { it.start..it.end }, service.filterKeys { it in pkgs }.values.flatten())
+}
 
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
 class UsageReader(private val ctx: Context) {
