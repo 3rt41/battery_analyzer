@@ -4,7 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.app.KeyguardManager
+import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
+import android.net.Uri
+import android.view.Display
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
@@ -23,6 +27,7 @@ import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
 import app.pila.core.Sample
+import app.pila.core.Screen
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -35,9 +40,13 @@ data class BatteryFacts(
     val phone: PhoneSpec? = null,
 )
 
+private val DARK_STATES = setOf(Display.STATE_OFF, Display.STATE_DOZE, Display.STATE_DOZE_SUSPEND)
+
 class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     private val bm = ctx.getSystemService(BatteryManager::class.java)
     private val pm = ctx.getSystemService(PowerManager::class.java)
+    private val dm = ctx.getSystemService(DisplayManager::class.java)
+    private val km = ctx.getSystemService(KeyguardManager::class.java)
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
     private val tm = ctx.getSystemService(TelephonyManager::class.java)
 
@@ -50,8 +59,25 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
         else -> 0
     }
 
+    /**
+     * Android considera il telefono "in uso" anche quando lo è solo lo schermo dell'auto: conta il display del telefono. Con
+     * Android Auto e il telefono bloccato nessuno lo sta usando, anche se il display restasse formalmente acceso.
+     */
+    fun screen(): Int = when {
+        !pm.isInteractive -> Screen.OFF
+        dm.getDisplay(Display.DEFAULT_DISPLAY)?.state in DARK_STATES || km.isKeyguardLocked && inCar() -> Screen.DARK
+        else -> Screen.ON
+    }
+
+    /** Android Auto attivo, dal punto d'accesso pubblico che usa anche la libreria CarConnection. */
+    private fun inCar(): Boolean = runCatching {
+        ctx.contentResolver.query(Uri.parse("content://androidx.car.app.connection"), arrayOf("CarConnectionState"), null, null, null)
+            ?.use { it.moveToFirst() && it.getInt(0) == 2 }
+    }.getOrNull() == true
+
     /** Lettura grezza, così come la dà il telefono. */
-    fun read(screenOn: Boolean = pm.isInteractive, gap: Boolean = false): Sample? {
+    fun read(screen: Int = screen(), gap: Boolean = false): Sample? {
+        val screenOn = screen == Screen.ON
         val i = intent() ?: return null
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val raw = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -76,6 +102,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             signal = signal(),
             gap = gap,
             net = net(),
+            dark = screen == Screen.DARK,
         )
     }
 

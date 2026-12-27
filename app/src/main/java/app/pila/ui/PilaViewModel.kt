@@ -188,13 +188,17 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         // Chi sta guardando ha lo schermo acceso anche dopo l'ultima lettura.
         all.lastOrNull()?.let { if (it.screenOn && now - it.ts in 1..3 * 60_000) own += it.ts..now }
         val older = Analyzer.screen(own, past?.screen.orEmpty(), past?.screenFrom, past?.unsure.orEmpty())
-        val lit = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
+        val counted = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
         val apps = past?.foreground.orEmpty().filter { it.start < recent }.map { it.copy(end = minOf(it.end, recent)) } + fresh?.foreground.orEmpty()
+        // Per Android è acceso anche lo schermo dell'auto: quello del telefono lo guardiamo noi.
+        val dark = Analyzer.without(counted, Analyzer.without(counted, Analyzer.dark(all)))
+        val lit = Analyzer.without(counted, dark)
         // Android dimentica le app aperte dopo un paio di giorni: quello che se ne è ricavato si conserva.
         val known = listOfNotNull(past?.screenFrom, fresh?.screenFrom).minOrNull() ?: Long.MAX_VALUE
         val saved = pila.prefs.idle.filter { it.last > now - 8 * DAY }
-        val idle = saved.filter { it.first < known } + Analyzer.idle(lit, apps, known).filter { x -> saved.none { it.first < known && it.last > x.first } }
-        if (idle != pila.prefs.idle) pila.prefs.idle = idle
+        val unused = saved.filter { it.first < known } + Analyzer.idle(lit, apps, known).filter { x -> saved.none { it.first < known && it.last > x.first } }
+        if (unused != pila.prefs.idle) pila.prefs.idle = unused
+        val idle = (Analyzer.without(unused, dark) + dark).sortedBy { it.first }
         val full = pila.health().run { fullMah ?: designMah }
         val days = Analyzer.screenByDay(Analyzer.without(lit, idle), now, 7, apps = apps).map { d ->
             val off = idle.filter { it.first < d.dayStart + DAY && it.last > d.dayStart }.map { maxOf(it.first, d.dayStart)..minOf(it.last, d.dayStart + DAY) }

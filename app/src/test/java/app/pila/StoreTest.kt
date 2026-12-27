@@ -100,4 +100,19 @@ class StoreTest {
         assertEquals(listOf("p" to 10L, "q" to 20L), app.pila.data.UsageReader(ctx).timeline(t + 2_000_000, t + 9_000_000).foreground.map { it.pkg to (it.end - it.start) / 1000 })
         assertEquals(t, x.screenFrom); assertEquals(listOf(t + 600_000..t + 900_000), x.unsure)
     }
+
+    @Test fun `conta il display del telefono, non quello dell'auto`() {
+        val r = app.pila.data.BatteryReader(ctx, Prefs(ctx))
+        val display = ctx.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(0)
+        val power = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.os.PowerManager::class.java))
+        fun state(v: Int) = org.robolectric.Shadows.shadowOf(display).setState(v)
+        state(2); assertEquals(1, r.screen())
+        state(1); assertEquals(2, r.screen()) // attivo per Android, display spento
+        power.turnScreenOn(false); assertEquals(0, r.screen())
+        val store = Store(ctx, Prefs(ctx)) { CellScale() }
+        val x = app.pila.core.Sample(now, 1, 1, 50, 0, 0, 3900, 300, 2, false, dark = true)
+        store.add(x); store.add(x.copy(ts = now + 1, elapsed = 2, screenOn = true, dark = false)); store.add(x.copy(ts = now + 2, elapsed = 3, dark = false))
+        assertEquals(store.samples(), Store(ctx, Prefs(ctx)) { CellScale() }.samples())
+        assertEquals(listOf(true, false, false), store.samples().map { it.dark })
+    }
 }

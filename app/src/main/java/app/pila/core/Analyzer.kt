@@ -557,6 +557,17 @@ object Analyzer {
         return out
     }
 
+    /** I tratti in cui il telefono era attivo ma con il display spento. */
+    fun dark(s: List<Sample>): List<LongRange> {
+        val out = ArrayList<LongRange>()
+        intervals(s) { a, b, _ ->
+            if (!a.dark || b.ts <= a.ts) return@intervals
+            val l = out.lastOrNull()
+            if (l != null && l.last == a.ts) out[out.lastIndex] = l.first..b.ts else out += a.ts..b.ts
+        }
+        return out
+    }
+
     /** [l] senza le parti coperte da [off]. */
     fun without(l: List<LongRange>, off: List<LongRange>): List<LongRange> = off.fold(l) { acc, o ->
         acc.flatMap { x ->

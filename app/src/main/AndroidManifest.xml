@@ -17,6 +17,11 @@
     <!-- Lo pretende dumpsys batterystats da Android 14 circa, per elencare le app installate -->
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" tools:ignore="ProtectedPermissions" />
 
+    <queries>
+        <!-- Per sapere se Android Auto è attivo -->
+        <provider android:authorities="androidx.car.app.connection" tools:ignore="ExportedContentProvider" />
+    </queries>
+
     <application
         android:name=".PilaApp"
         android:allowBackup="true"

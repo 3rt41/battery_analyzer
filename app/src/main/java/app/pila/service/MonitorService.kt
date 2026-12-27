@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -34,6 +35,7 @@ import app.pila.core.Fmt
 import app.pila.core.History
 import app.pila.core.LevelCheck
 import app.pila.core.Sample
+import app.pila.core.Screen
 import kotlin.math.roundToInt
 
 /**
@@ -59,22 +61,30 @@ class MonitorService : Service() {
     private var shownLevel = -1
     /** Da quando il telefono è a schermo spento e a batteria. */
     private var pauseAt: Long? = null
+    private var litAt = 0L
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_ON -> record(true, force = true)
-                Intent.ACTION_SCREEN_OFF -> record(false, force = true)
-                Intent.ACTION_BATTERY_CHANGED -> if (worth(i)) record(interactive(), force = false)
+                Intent.ACTION_SCREEN_ON -> {
+                    litAt = SystemClock.elapsedRealtime()
+                    record(Screen.ON, force = true)
+                    // Collegando l'auto Android manda lo stesso avviso, ma il display del telefono resta spento.
+                    handler.removeCallbacks(look)
+                    handler.postDelayed(look, SETTLE + 1000)
+                }
+                Intent.ACTION_SCREEN_OFF -> record(Screen.OFF, force = true)
+                Intent.ACTION_BATTERY_CHANGED -> if (worth(i)) record(screen(), force = false)
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED, LIGHT_DOZE -> doze(start = false)
-                NETWORK -> if (app.battery.net() != last?.net) record(interactive(), force = true)
-                else -> record(interactive(), force = false)
+                NETWORK -> if (app.battery.net() != last?.net) record(screen(), force = true)
+                else -> record(screen(), force = false)
             }
         }
     }
+    private val look = Runnable { screen().let { if ((it == Screen.ON) != last?.screenOn) record(it, force = true) } }
     private val tick = object : Runnable {
         override fun run() {
-            record(interactive(), force = false)
+            record(screen(), force = false)
             schedule()
         }
     }
@@ -93,10 +103,11 @@ class MonitorService : Service() {
         dozeMode = m
         app.store.addDoze(DozeMark(System.currentTimeMillis(), m, start))
         // Una lettura a ogni passaggio, per sapere quanto cala la batteria durante il doze.
-        if (!start) record(interactive(), force = true)
+        if (!start) record(screen(), force = true)
     }
 
-    private fun interactive() = getSystemService(PowerManager::class.java).isInteractive
+    /** Appena acceso il display può risultare ancora spento: per qualche secondo vale l'avviso di Android. */
+    private fun screen() = app.battery.screen().let { if (it == Screen.DARK && SystemClock.elapsedRealtime() - litAt < SETTLE) Screen.ON else it }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -140,18 +151,18 @@ class MonitorService : Service() {
     }
 
     /** Tutto gira sul thread del monitor: niente concorrenza da gestire. */
-    private fun record(screenOn: Boolean, force: Boolean) {
-        val raw = app.battery.read(screenOn) ?: return
+    private fun record(screen: Int, force: Boolean) {
+        val raw = app.battery.read(screen) ?: return
         val s = app.battery.scale().apply(raw)
         val p = last
-        val changed = p == null || p.level != s.level || p.plugged != s.plugged || p.screenOn != s.screenOn
+        val changed = p == null || p.level != s.level || p.plugged != s.plugged || p.screenOn != s.screenOn || p.dark != s.dark
         if (!force && !changed && s.elapsed - p!!.elapsed < 20_000) return
         store(raw)
         if (!s.onBattery && p?.level != s.level) checkCharge()
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
-        pauseAt = if (s.screenOn || !s.onBattery) null else pauseAt ?: s.elapsed
-        if (p == null || p.screenOn != s.screenOn || p.plugged != s.plugged) schedule()
+        pauseAt = if (s.screenOn || s.dark || !s.onBattery) null else pauseAt ?: s.elapsed
+        if (p == null || p.screenOn != s.screenOn || p.dark != s.dark || p.plugged != s.plugged) schedule()
     }
 
     private fun store(raw: Sample) {
@@ -164,7 +175,7 @@ class MonitorService : Service() {
     private fun schedule() {
         handler.removeCallbacks(tick)
         val s = last ?: return
-        if (!s.onBattery) handler.postDelayed(tick, 30_000) else if (s.screenOn) handler.postDelayed(tick, 120_000)
+        if (!s.onBattery) handler.postDelayed(tick, 30_000) else if (s.screenOn || s.dark) handler.postDelayed(tick, 120_000)
     }
 
     /** Confronta le letture del telefono con la salita del livello: decide se raddoppiarle, e se fidarsene. */
@@ -290,6 +301,7 @@ class MonitorService : Service() {
 
     companion object {
         private const val STATUS = "status"
+        private const val SETTLE = 5_000L
         /** Un avviso solo per ogni cambio di rete: un NetworkCallback ne manderebbe uno anche a ogni variazione del Wi-Fi. */
         @Suppress("DEPRECATION")
         private const val NETWORK = android.net.ConnectivityManager.CONNECTIVITY_ACTION

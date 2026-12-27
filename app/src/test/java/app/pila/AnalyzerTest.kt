@@ -473,6 +473,20 @@ class AnalyzerTest {
         assertNull(Analyzer.unplugged(f.run(5, 1.0, true, plugged = 2).add(true, plugged = 2).out, 3076.0))
     }
 
+    @Test fun `con Android Auto il display del telefono e spento`() {
+        val f = Fake(t0, 80.0).run(10, 10.0, true)
+        val a = f.ts; val n = f.out.size
+        f.run(72, 1.0, false, plugged = 2)
+        for (i in n until f.out.size) f.out[i] = f.out[i].copy(dark = true)
+        val b = f.ts
+        val s = f.run(10, 10.0, true).add(true).out
+        assertEquals(listOf(a..b), Analyzer.dark(s))
+        // per Android era tutto acceso
+        val lit = listOf(t0..f.ts)
+        assertEquals(20.0, Analyzer.without(lit, Analyzer.dark(s)).sumOf { it.last - it.first } / 60_000.0, .1)
+        assertEquals(listOf(a..b), Analyzer.without(lit, Analyzer.without(lit, Analyzer.dark(s))))
+    }
+
     @Test fun `schermo acceso senza nessuna app`() {
         val m = 60_000L
         val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)

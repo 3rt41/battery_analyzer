@@ -9,6 +9,7 @@ import app.pila.core.CapacityMeasure
 import app.pila.core.CellScale
 import app.pila.core.DozeMark
 import app.pila.core.Sample
+import app.pila.core.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -70,7 +71,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
             while (c.moveToNext()) {
                 val s = Sample(
                     c.getLong(0), c.getLong(1), c.getLong(2), c.getInt(3), c.getLong(4), c.getInt(5), c.getInt(6),
-                    c.getInt(7), c.getInt(8), c.getInt(9) == 1, c.getInt(10), c.getInt(11), c.getInt(12) == 1, c.getInt(13),
+                    c.getInt(7), c.getInt(8), c.getInt(9) == 1, c.getInt(10), c.getInt(11), c.getInt(12) == 1, c.getInt(13), c.getInt(9) == Screen.DARK,
                 ).let(applied::apply)
                 append(s)
             }
@@ -86,7 +87,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         helper.writableDatabase.insert("sample", null, ContentValues().apply {
             put("ts", s.ts); put("elapsed", s.elapsed); put("uptime", s.uptime); put("level", s.level)
             put("charge", s.chargeUah); put("ma", s.currentMa); put("mv", s.mv); put("temp", s.temp)
-            put("plugged", s.plugged); put("screen", if (s.screenOn) 1 else 0); put("bright", s.brightness)
+            put("plugged", s.plugged); put("screen", if (s.screenOn) Screen.ON else if (s.dark) Screen.DARK else Screen.OFF); put("bright", s.brightness)
             put("sig", s.signal); put("gap", if (s.gap) 1 else 0); put("net", s.net)
         })
         _version.update { it + 1 }

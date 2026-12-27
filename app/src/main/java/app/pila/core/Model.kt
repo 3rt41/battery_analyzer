@@ -25,6 +25,8 @@ data class Sample(
     val gap: Boolean = false,
     /** Una delle costanti di [Net]. */
     val net: Int = Net.UNKNOWN,
+    /** Per Android il telefono è in uso, ma il suo display è spento: per esempio con Android Auto. [screenOn] è falso. */
+    val dark: Boolean = false,
 ) {
     val watts get() = currentMa / 1000.0 * mv / 1000.0
     val onBattery get() = plugged == 0
@@ -198,6 +200,14 @@ object Net {
     const val WIFI = 1
     const val MOBILE = 2
     const val OFFLINE = 3
+}
+
+/** Il display del telefono. */
+object Screen {
+    const val OFF = 0
+    const val ON = 1
+    /** Telefono attivo a display spento. */
+    const val DARK = 2
 }
 
 enum class Place(val label: String) {

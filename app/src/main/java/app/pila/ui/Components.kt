@@ -319,7 +319,7 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
         Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
     )
     if (d.idle.isNotEmpty()) Text(
-        "In grigio, non contate: ${Fmt.duration(d.idleMs)} in cui lo schermo risultava acceso senza nessuna app davanti" +
+        "In grigio, non contate: ${Fmt.duration(d.idleMs)} in cui il telefono era attivo ma nessuno lo guardava, per esempio con Android Auto" +
             (d.idlePct?.let { ". Batteria usata: ${Fmt.dec(it)}%" } ?: ""),
         Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
     )
