@@ -115,4 +115,11 @@ class StoreTest {
         assertEquals(store.samples(), Store(ctx, Prefs(ctx)) { CellScale() }.samples())
         assertEquals(listOf(true, false, false), store.samples().map { it.dark })
     }
+
+    @Test fun `i giorni conclusi restano salvati app per app`() {
+        val days = mapOf(1000L to listOf("a.b" to 5L, "c" to 7L), 2000L to listOf("d_e" to 9L))
+        assertEquals(emptyMap<Long, Any>(), Prefs(ctx).appDays)
+        Prefs(ctx).appDays = days
+        assertEquals(days, Prefs(ctx).appDays)
+    }
 }

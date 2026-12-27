@@ -53,6 +53,20 @@ class PilaApp : Application() {
         prefs.counterFactor = k.counter
     }
 
+    /** Android dimentica le app usate dopo un paio di giorni: il conto di ieri si salva appena il giorno è finito. */
+    fun keepYesterday(now: Long = System.currentTimeMillis()) {
+        val day = Analyzer.midnight(now, 1)
+        val saved = prefs.appDays
+        if (day in saved || !usage.granted()) return
+        val end = Analyzer.midnight(now)
+        // Si parte da prima, per sapere chi era aperto a mezzanotte.
+        val t = usage.timeline(Analyzer.midnight(now, 2), end)
+        val s = store.samples(Analyzer.midnight(now, 2))
+        val lit = Analyzer.without(Analyzer.screen(Analyzer.screenSpans(s), t.screen, t.screenFrom, t.unsure), Analyzer.dark(s))
+        val apps = Analyzer.screenByDay(lit, end - 1, 1, apps = t.foreground).single().apps
+        if (apps.isNotEmpty()) prefs.appDays = saved.filterKeys { it > now - 9 * 86_400_000L } + (day to apps)
+    }
+
     fun health(): Health {
         val f = battery.facts()
         return Analyzer.health(store.measures(), f.designMah, f.officialHealth)

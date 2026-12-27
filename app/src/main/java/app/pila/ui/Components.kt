@@ -302,32 +302,36 @@ fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
 private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     val c = Pila.colors
     if (d.spans.isEmpty() && d.idle.isEmpty()) return
-    val longest = d.spans.maxByOrNull { it.last - it.first }
     Text("Quando", Modifier.padding(top = 20.dp, bottom = 10.dp), style = Pila.strong, color = c.ink)
     Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(c.raised)) {
         for ((x, color) in d.idle.map { it to c.muted.copy(alpha = .45f) } + d.spans.map { it to c.on }) {
             val a = size.width * ((x.first - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
             val b = size.width * ((x.last - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
-            drawRect(color, Offset(a, 0f), Size(max(1.dp.toPx(), b - a), size.height))
+            drawRect(color, Offset(a, 0f), Size(max(1f, b - a), size.height))
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (h in listOf("0:00", "6:00", "12:00", "18:00", "24:00")) Text(h, style = Pila.tiny, color = c.muted)
     }
-    if (longest != null) Text(
-        "Il tratto più lungo: ${Fmt.time(longest.first)} - ${Fmt.time(longest.last)}, ${Fmt.duration(longest.last - longest.first)}",
-        Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
-    )
     if (d.idle.isNotEmpty()) Text(
         "In grigio, non contate: ${Fmt.duration(d.idleMs)} in cui il telefono era attivo ma nessuno lo guardava, per esempio con Android Auto" +
             (d.idlePct?.let { ". Batteria usata: ${Fmt.dec(it)}%" } ?: ""),
         Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
     )
+    if (d.longest.isNotEmpty()) {
+        Text("I tratti più lunghi", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
+        for (x in d.longest) Fact(
+            "${Fmt.time(x.at.first)} - ${Fmt.time(x.at.last)}", Fmt.duration(x.ms),
+            listOf(x.pkg?.let { names[it] ?: it } ?: "Nessuna app", x.pct?.let { "${Fmt.dec(it)}% di batteria" } ?: "in carica").joinToString(", "),
+        )
+    }
     if (d.apps.isEmpty()) return
-    Text("Dove", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
-    val top = d.apps.take(4)
+    Text("App per app", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
+    // Tutte quelle che pesano almeno 10 minuti, e comunque le prime tre.
+    val top = d.apps.filterIndexed { i, x -> i < 3 || x.second >= 10 * 60_000 }
+    val rest = d.apps.size - top.size
     val rows = top.map { (names[it.first] ?: it.first) to it.second } +
-        listOf("Altre app" to d.apps.drop(4).sumOf { it.second }, "Nessuna app aperta" to d.noApp).filter { it.second >= 60_000 }
+        listOf((if (rest == 1) "Un'altra app" else "Altre $rest app, meno di 10 min l'una") to d.apps.drop(top.size).sumOf { it.second }, "Senza app" to d.noApp).filter { it.second >= 60_000 }
     for ((name, ms) in rows) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(name, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(Fmt.duration(ms), style = Pila.strong, color = c.ink)

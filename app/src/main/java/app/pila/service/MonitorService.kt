@@ -125,6 +125,7 @@ class MonitorService : Service() {
         handler = Handler(thread.looper)
         handler.post {
             app.settle()
+            runCatching { app.keepYesterday() }.onFailure { Log.w("Pila", "giorno", it) }
             val prev = app.store.last()
             // Un riavvio rapido del servizio non interrompe la serie.
             val gap = prev != null && System.currentTimeMillis() - prev.ts > 3 * 60_000
@@ -161,6 +162,7 @@ class MonitorService : Service() {
         if (!s.onBattery && p?.level != s.level) checkCharge()
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
+        if (p != null && Analyzer.midnight(p.ts) != Analyzer.midnight(s.ts)) runCatching { app.keepYesterday(s.ts) }.onFailure { Log.w("Pila", "giorno", it) }
         pauseAt = if (s.screenOn || s.dark || !s.onBattery) null else pauseAt ?: s.elapsed
         if (p == null || p.screenOn != s.screenOn || p.dark != s.dark || p.plugged != s.plugged) schedule()
     }

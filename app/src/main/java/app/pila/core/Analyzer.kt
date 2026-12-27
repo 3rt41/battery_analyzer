@@ -24,6 +24,7 @@ object Analyzer {
     private const val SILENCE = 180_000L
     private const val FULL = 95
     private const val IDLE = 10 * 60_000L
+    private const val STRETCH = 15 * 60_000L
     private const val PAUSE = 10 * 60_000L
     private const val MAINTENANCE = 20 * 60_000L
 
@@ -611,6 +612,19 @@ object Analyzer {
             DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second })
         }
     }
+
+    /** I tratti accesi più lunghi di [d], in ordine di orario: servono a riconoscere quelli in cui non lo stava usando nessuno. */
+    fun longest(d: DayScreen, apps: List<Span>, s: List<Sample>, fullMah: Double?): List<LitStretch> =
+        d.spans.filter { it.last - it.first >= STRETCH }.sortedByDescending { it.last - it.first }.take(5).sortedBy { it.first }.map { x ->
+            val used = HashMap<String, Long>()
+            for (u in apps) {
+                val ms = min(u.end, x.last) - max(u.start, x.first)
+                if (ms > 0) used.merge(u.pkg, ms, Long::plus)
+            }
+            val r = drain(slice(s, x.first, x.last), fullMah)
+            // Se era quasi sempre alla spina la batteria usata non dice niente.
+            LitStretch(x, used.maxByOrNull { it.value }?.key, if (r.onMs + r.offMs >= (x.last - x.first) * .8) r.onPct + r.offPct else null)
+        }
 
     /**
      * A schermo acceso si legge almeno ogni 2 minuti: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha

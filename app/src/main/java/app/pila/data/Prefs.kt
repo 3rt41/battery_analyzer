@@ -63,6 +63,15 @@ class Prefs(context: Context) {
         get() = p.getString("idle", null).orEmpty().split(',').mapNotNull { x -> x.split('-').mapNotNull(String::toLongOrNull).takeIf { it.size == 2 }?.let { it[0]..it[1] } }
         set(v) = p.edit { putString("idle", v.joinToString(",") { "${it.first}-${it.last}" }) }
 
+    /** I minuti a schermo di ogni app nei giorni conclusi: inizio del giorno, poi pacchetto e millisecondi. */
+    var appDays: Map<Long, List<Pair<String, Long>>>
+        get() = p.getString("appDays", null).orEmpty().lines().mapNotNull { l ->
+            val x = l.split(' ')
+            val day = x[0].toLongOrNull() ?: return@mapNotNull null
+            day to x.drop(1).mapNotNull { a -> a.substringAfter('=').toLongOrNull()?.let { a.substringBefore('=') to it } }
+        }.toMap()
+        set(v) = p.edit { putString("appDays", v.entries.joinToString("\n") { (d, l) -> "$d " + l.joinToString(" ") { "${it.first}=${it.second}" } }) }
+
     var lastDrainAlert: Long
         get() = p.getLong("lastDrainAlert", 0)
         set(v) = p.edit { putLong("lastDrainAlert", v) }

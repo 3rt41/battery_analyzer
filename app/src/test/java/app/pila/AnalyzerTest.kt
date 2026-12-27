@@ -1,5 +1,6 @@
 package app.pila
 
+import app.pila.core.DayScreen
 import app.pila.core.DozeMark
 import app.pila.core.Intake
 import app.pila.core.Place
@@ -485,6 +486,27 @@ class AnalyzerTest {
         val lit = listOf(t0..f.ts)
         assertEquals(20.0, Analyzer.without(lit, Analyzer.dark(s)).sumOf { it.last - it.first } / 60_000.0, .1)
         assertEquals(listOf(a..b), Analyzer.without(lit, Analyzer.without(lit, Analyzer.dark(s))))
+    }
+
+    @Test fun `i tratti piu lunghi con app e batteria`() {
+        val f = Fake(t0, 90.0, 3076.0).run(60, 2.0, true); val a = f.ts
+        f.run(60, 1.0, false); val b = f.ts
+        f.run(30, 20.0, true); val c = f.ts
+        f.run(20, 1.0, false); val e = f.ts
+        val s = f.run(20, 1.0, true, plugged = 1).add(true, plugged = 1).out
+        val d = DayScreen(t0, 0, listOf(t0..a, b..c, e..f.ts, c + 60_000..c + 120_000))
+        val x = Analyzer.longest(d, listOf(Span("m", t0, a), Span("t", b, c), Span("u", c - 60_000, c)), s, 3076.0)
+        assertEquals(listOf("m", "t", null), x.map { it.pkg }); assertEquals(listOf(60L, 30L, 20L), x.map { it.ms / 60_000 })
+        assertEquals(2.0, x[0].pct!!, .5); assertEquals(10.0, x[1].pct!!, .7); assertNull(x[2].pct)
+    }
+
+    @Test fun `il totale del giorno e la somma delle app`() {
+        val m = 60_000L; val a = Analyzer.midnight(t0)
+        val lit = listOf(a - 10 * m..a + 20 * m, a + 60 * m..a + 100 * m)
+        // aperta a cavallo di mezzanotte; poi 5 minuti di blocco schermo e un'app rimasta aperta a schermo spento
+        val apps = listOf(Span("x", a - 10 * m, a + 20 * m), Span("y", a + 65 * m, a + 90 * m), Span("x", a + 90 * m, a + 130 * m))
+        val d = Analyzer.screenByDay(lit, a + 200 * m, 1, apps = apps).single().byApp()
+        assertEquals(listOf("x" to 30 * m, "y" to 25 * m), d.apps); assertEquals(55 * m, d.ms); assertEquals(0L, d.noApp)
     }
 
     @Test fun `schermo acceso senza nessuna app`() {
