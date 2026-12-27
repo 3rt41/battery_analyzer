@@ -506,7 +506,8 @@ class AnalyzerTest {
         // aperta a cavallo di mezzanotte; poi 5 minuti di blocco schermo e un'app rimasta aperta a schermo spento
         val apps = listOf(Span("x", a - 10 * m, a + 20 * m), Span("y", a + 65 * m, a + 90 * m), Span("x", a + 90 * m, a + 130 * m))
         val d = Analyzer.screenByDay(lit, a + 200 * m, 1, apps = apps).single().byApp()
-        assertEquals(listOf("x" to 30 * m, "y" to 25 * m), d.apps); assertEquals(55 * m, d.ms); assertEquals(0L, d.noApp)
+        assertEquals(listOf("x" to 30 * m, "y" to 25 * m), d.apps); assertEquals(55 * m, d.ms)
+        assertEquals(listOf(a..a + 20 * m, a + 90 * m..a + 100 * m), d.times["x"]); assertEquals(0L, d.noApp)
     }
 
     @Test fun `schermo acceso senza nessuna app`() {

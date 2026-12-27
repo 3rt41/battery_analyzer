@@ -327,14 +327,52 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     }
     if (d.apps.isEmpty()) return
     Text("App per app", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
-    // Tutte quelle che pesano almeno 10 minuti, e comunque le prime tre.
-    val top = d.apps.filterIndexed { i, x -> i < 3 || x.second >= 10 * 60_000 }
-    val rest = d.apps.size - top.size
-    val rows = top.map { (names[it.first] ?: it.first) to it.second } +
-        listOf((if (rest == 1) "Un'altra app" else "Altre $rest app, meno di 10 min l'una") to d.apps.drop(top.size).sumOf { it.second }, "Senza app" to d.noApp).filter { it.second >= 60_000 }
-    for ((name, ms) in rows) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    // Tutte quelle che pesano almeno 10 minuti, e comunque le prime tre: le altre si aprono con un tocco.
+    val (top, rest) = d.apps.withIndex().partition { (i, x) -> i < 3 || x.second >= 10 * 60_000 }
+    var all by remember(d.dayStart) { mutableStateOf(false) }
+    Text("Tocca un'app per vedere gli orari contati", Modifier.padding(bottom = 4.dp), style = Pila.small, color = c.muted)
+    for ((_, x) in top) AppTimes(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
+    if (rest.isNotEmpty()) {
+        Expandable(if (rest.size == 1) "Un'altra app" else "Altre ${rest.size} app", rest.sumOf { it.value.second }, all) { all = !all }
+        if (all) Column(Modifier.padding(start = 14.dp)) {
+            for ((_, x) in rest) AppTimes(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
+        }
+    }
+    if (d.noApp >= 60_000) Expandable("Senza app", d.noApp, null) {}
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text("Totale", Modifier.weight(1f), style = Pila.strong, color = c.on)
+        Text(Fmt.duration(d.ms), style = Pila.strong, color = c.on)
+    }
+}
+
+/** Un'app e i suoi minuti; aperta, gli orari di cui sono la somma. */
+@Composable
+private fun AppTimes(name: String, ms: Long, times: List<LongRange>) {
+    var open by remember(name, times.firstOrNull()?.first) { mutableStateOf(false) }
+    Expandable(name, ms, if (times.isEmpty()) null else open) { open = !open }
+    if (open) for (x in times) Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
+        Text("${Fmt.time(x.first)} - ${Fmt.time(x.last)}", Modifier.weight(1f), style = Pila.small, color = Pila.colors.muted)
+        Text(Fmt.duration(x.last - x.first), style = Pila.small, color = Pila.colors.muted)
+    }
+}
+
+/** @param open null se non c'è niente da aprire */
+@Composable
+private fun Expandable(name: String, ms: Long, open: Boolean?, onClick: () -> Unit) {
+    val c = Pila.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = open != null, onClickLabel = if (open == true) "Chiudi" else "Apri", onClick = onClick).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(name, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(Fmt.duration(ms), style = Pila.strong, color = c.ink)
+        Canvas(Modifier.padding(start = 12.dp).size(10.dp, 6.dp)) {
+            if (open == null) return@Canvas
+            val (a, b) = if (open) size.height to 0f else 0f to size.height
+            val w = 1.5.dp.toPx()
+            drawLine(c.muted, Offset(0f, a), Offset(size.width / 2, b), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c.muted, Offset(size.width / 2, b), Offset(size.width, a), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
     }
 }
 

@@ -74,7 +74,7 @@ class ScreenshotTest {
             .map { x ->
                 val m = 60_000L; val a = x.dayStart
                 val sp = listOf(7 * h + 10 * m..7 * h + 45 * m, 8 * h + 30 * m..8 * h + 42 * m, 13 * h..13 * h + 50 * m, 13 * h + 58 * m..14 * h + 20 * m).map { a + it.first..a + it.last }
-                x.copy(spans = sp, apps = listOf("a" to x.ms * 4 / 10, "b" to x.ms / 4, "c" to x.ms / 10, "d" to x.ms / 12, "e" to x.ms / 20), idle = listOf(a + 10 * h..a + 11 * h + 22 * m), idlePct = 1.4, longest = listOf(LitStretch(sp[0], "a", 9.8), LitStretch(sp[2], "c", 0.9), LitStretch(sp[3], null, null)))
+                x.copy(spans = sp, apps = listOf("a" to 85 * m, "b" to x.ms - 107 * m, "c" to 12 * m, "d" to 7 * m, "e" to 3 * m), times = mapOf("a" to listOf(sp[0], sp[2]), "d" to listOf(sp[3])), idle = listOf(a + 10 * h..a + 11 * h + 22 * m), idlePct = 1.4, longest = listOf(LitStretch(sp[0], "a", 9.8), LitStretch(sp[2], "c", 0.9), LitStretch(sp[3], null, null)))
             }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
@@ -151,8 +151,16 @@ class ScreenshotTest {
     @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
     @Test fun consumi() = shot("2-consumi", state(true, false), Tab.DRAIN)
 
-    @Test @Config(qualifiers = "it-w400dp-h3000dp-xhdpi")
-    fun oreDiSchermo() = shot("2-consumi-schermo", state(true, false), Tab.DRAIN)
+    @Test @Config(qualifiers = "it-w400dp-h3600dp-xhdpi")
+    fun oreDiSchermo() {
+        shot("2-consumi-schermo", state(true, false), Tab.DRAIN)
+        rule.onNodeWithText("13:00 - 13:50").assertExists() // solo tra i tratti più lunghi
+        rule.onAllNodesWithText("Instagram").onLast().performClick()
+        rule.onNodeWithText("Altre 2 app").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onAllNodesWithText("13:00 - 13:50").assertCountEquals(2)
+        save("2-consumi-app")
+    }
     /** Più scariche nello stesso periodo: niente percentuali oltre il 100. */
     @Test fun consumiGiorno() {
         val s = state(true, false); val r = s.selected!!

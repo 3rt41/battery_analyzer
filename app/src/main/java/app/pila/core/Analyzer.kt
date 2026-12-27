@@ -605,11 +605,17 @@ object Analyzer {
                 if (l != null && x.first - l.last < 60_000) joined[joined.lastIndex] = l.first..max(l.last, x.last) else joined += x
             }
             val used = HashMap<String, Long>()
+            val times = HashMap<String, ArrayList<LongRange>>()
             for (u in apps) if (u.start < b && u.end > a) {
-                val ms = lit.sumOf { max(0L, min(it.last, u.end) - max(it.first, u.start)) }
-                if (ms > 0) used.merge(u.pkg, ms, Long::plus)
+                for (x in lit) {
+                    val from = max(x.first, u.start); val to = min(x.last, u.end)
+                    if (to <= from) continue
+                    used.merge(u.pkg, to - from, Long::plus)
+                    val l = times.getOrPut(u.pkg) { ArrayList() }
+                    if (l.isNotEmpty() && from - l.last().last < 60_000) l[l.lastIndex] = l.last().first..max(l.last().last, to) else l += from..to
+                }
             }
-            DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second })
+            DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second }, times = times)
         }
     }
 

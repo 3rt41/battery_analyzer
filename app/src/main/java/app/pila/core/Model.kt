@@ -141,9 +141,10 @@ data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: 
 /**
  * @param ms acceso e in uso: i tratti [idle] non ci sono
  * @param spans quando lo schermo era acceso, uniti se la pausa è sotto il minuto
+ * @param times gli orari contati di ogni app, uniti se staccati di meno di un minuto
  * @param apps pacchetto e tempo a schermo, dal più lungo; vuoto se non si sa
  */
-data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange> = emptyList(), val apps: List<Pair<String, Long>> = emptyList(), val idle: List<LongRange> = emptyList(), val idlePct: Double? = null, val longest: List<LitStretch> = emptyList()) {
+data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange> = emptyList(), val apps: List<Pair<String, Long>> = emptyList(), val idle: List<LongRange> = emptyList(), val idlePct: Double? = null, val longest: List<LitStretch> = emptyList(), val times: Map<String, List<LongRange>> = emptyMap()) {
     val idleMs get() = idle.sumOf { it.last - it.first }
     /** Lo stesso giorno contato a app: il totale è la somma dei minuti di ognuna, niente di più. */
     fun byApp(minutes: List<Pair<String, Long>> = apps) = if (minutes.isEmpty()) this else copy(ms = minutes.sumOf { it.second }, apps = minutes)
