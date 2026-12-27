@@ -75,6 +75,8 @@ import app.pila.core.Level
 import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.PhoneSpec
+import app.pila.core.Place
+import app.pila.core.Situation
 import app.pila.core.Sample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -260,6 +262,7 @@ fun DrainScreen(s: UiState, a: Actions) {
             }
         }
     }
+    Situations(s.situations, s.habits?.days ?: 1)
     Panel {
         Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
         when {
@@ -287,6 +290,54 @@ fun DrainScreen(s: UiState, a: Actions) {
         Title("Ore di schermo")
         DayBars(s.days)
     }
+}
+
+/** Quanto costa in media un'ora, a seconda di rete e segnale. */
+@Composable
+private fun Situations(list: List<Situation>, days: Int) {
+    val c = Pila.colors
+    val by = list.associateBy { it.place }
+    val all = by[Place.ALL]?.takeIf { it.onMs + it.offMs > 0 } ?: return
+    @Composable
+    fun line(x: Situation, strong: Boolean = false) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(x.place.label, Modifier.weight(1f), style = if (strong) Pila.strong else Pila.body, color = c.ink)
+        for (rate in listOf(x.onRate, x.offRate)) Text(
+            rate?.let { "${Fmt.dec(it)}%" } ?: "in misura", Modifier.width(82.dp), style = if (rate == null) Pila.small else Pila.strong,
+            color = if (rate == null) c.muted else c.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1,
+        )
+    }
+    Panel {
+        Title("Consumo medio all'ora", if (days == 1) "Nell'ultimo giorno" else "Negli ultimi $days giorni, in ogni situazione")
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            for ((k, t) in listOf(c.on to "Acceso", c.off to "Spento")) Row(
+                Modifier.width(82.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+            ) { Dot(k); Text(t, style = Pila.small, color = c.muted) }
+        }
+        line(all, strong = true)
+        // Wi-Fi e dati si vedono da subito, così si sa che la misura è in corso; gli altri solo se è capitato.
+        for (group in listOf(listOf(Place.WIFI, Place.MOBILE, Place.OFFLINE), listOf(Place.GOOD, Place.WEAK, Place.NONE))) {
+            val rows = group.mapNotNull(by::get).filter { it.place == Place.WIFI || it.place == Place.MOBILE || it.onMs + it.offMs >= 10 * 60_000 }
+            if (rows.isEmpty()) continue
+            Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.line))
+            rows.forEach { line(it) }
+        }
+        contrast(by)?.let { Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted) }
+    }
+}
+
+/** La differenza più grande tra due situazioni confrontabili, se vale la pena dirla. */
+internal fun contrast(by: Map<Place, Situation>): String? {
+    val pairs = listOf(Place.MOBILE to Place.WIFI, Place.WEAK to Place.GOOD, Place.NONE to Place.GOOD)
+    return pairs.flatMap { (bad, ref) ->
+        val x = by[bad]; val y = by[ref]
+        listOf(Triple(bad, "acceso", x?.onRate to y?.onRate), Triple(bad, "spento", x?.offRate to y?.offRate)).mapNotNull { (p, screen, r) ->
+            val (a, b) = r
+            // Differenze di pochi decimi non contano, anche se in proporzione sono grandi.
+            if (a == null || b == null || b <= 0 || a - b < .3 || a / b < 1.2) null
+            else a / b to "${p.label}, a schermo $screen, consumi " + (if (a / b >= 2) "${Fmt.dec(a / b)} volte tanto" else "il ${((a / b - 1) * 100).roundToInt()}% in più") +
+                if (ref == Place.WIFI) " che con il Wi-Fi" else " che con segnale buono"
+        }
+    }.maxByOrNull { it.first }?.second
 }
 
 private const val NEEDED = "Serve mezz'ora a schermo acceso o 2 ore a schermo spento"

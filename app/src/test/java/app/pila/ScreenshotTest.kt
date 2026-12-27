@@ -77,7 +77,10 @@ class ScreenshotTest {
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
             Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
-        ).copy(check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
+        ).copy(situations = listOf(
+            Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
+            Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 50 * h, 600.0, 280 * h, 330.0), Situation(Place.WEAK, 10 * h, 180.0, 20 * h, 90.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
+        ), check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)

@@ -67,6 +67,7 @@ class MonitorService : Service() {
                 Intent.ACTION_SCREEN_OFF -> record(false, force = true)
                 Intent.ACTION_BATTERY_CHANGED -> if (worth(i)) record(interactive(), force = false)
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED, LIGHT_DOZE -> doze(start = false)
+                NETWORK -> if (app.battery.net() != last?.net) record(interactive(), force = true)
                 else -> record(interactive(), force = false)
             }
         }
@@ -124,6 +125,7 @@ class MonitorService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED); addAction(LIGHT_DOZE)
+            addAction(NETWORK)
         }
         ContextCompat.registerReceiver(this, receiver, f, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -286,6 +288,9 @@ class MonitorService : Service() {
 
     companion object {
         private const val STATUS = "status"
+        /** Un avviso solo per ogni cambio di rete: un NetworkCallback ne manderebbe uno anche a ogni variazione del Wi-Fi. */
+        @Suppress("DEPRECATION")
+        private const val NETWORK = android.net.ConnectivityManager.CONNECTIVITY_ACTION
         /** Costante pubblica solo da Android 13. */
         private const val LIGHT_DOZE = "android.os.action.LIGHT_DEVICE_IDLE_MODE_CHANGED"
         private const val ALERTS = "alerts"

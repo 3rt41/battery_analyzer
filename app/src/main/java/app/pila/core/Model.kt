@@ -23,6 +23,8 @@ data class Sample(
     val signal: Int = -1,
     /** Il monitoraggio era fermo prima di questa lettura: l'intervallo precedente non è affidabile. */
     val gap: Boolean = false,
+    /** Una delle costanti di [Net]. */
+    val net: Int = Net.UNKNOWN,
 ) {
     val watts get() = currentMa / 1000.0 * mv / 1000.0
     val onBattery get() = plugged == 0
@@ -176,4 +178,24 @@ data class Stretch(
 /** Quando lavoravano le app che per l'utente è normale che consumino: a schermo e a schermo spento. */
 data class Busy(val on: List<LongRange> = emptyList(), val off: List<LongRange> = emptyList()) {
     operator fun plus(b: Busy) = Busy(on + b.on, off + b.off)
+}
+
+/** Da dove passano i dati. */
+object Net {
+    const val UNKNOWN = 0
+    const val WIFI = 1
+    const val MOBILE = 2
+    const val OFFLINE = 3
+}
+
+enum class Place(val label: String) {
+    ALL("In generale"), WIFI("Con Wi-Fi"), MOBILE("Con dati mobili"), OFFLINE("Senza rete dati"),
+    GOOD("Segnale buono"), WEAK("Segnale scarso"), NONE("Segnale assente"),
+}
+
+/** Consumo medio in una situazione, su tutto lo storico. */
+data class Situation(val place: Place, val onMs: Long, val onPct: Double, val offMs: Long, val offPct: Double) {
+    /** Null finché il tempo passato così è troppo poco per una media. */
+    val onRate get() = if (onMs < DrainStats.JUDGE_ON) null else maxOf(0.0, onPct) / (onMs / DrainStats.HOUR)
+    val offRate get() = if (offMs < DrainStats.JUDGE_OFF) null else maxOf(0.0, offPct) / (offMs / DrainStats.HOUR)
 }

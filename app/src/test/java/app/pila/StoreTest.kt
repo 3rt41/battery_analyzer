@@ -61,6 +61,7 @@ class StoreTest {
         val s = store.samples().single()
         assertEquals(-800, s.currentMa); assertEquals(2_976_000L, s.chargeUah); assertEquals(1, store.measures().size)
         store.addDoze(DozeMark(now, 2)); assertEquals(DozeMark(now, 2), store.doze().single())
+        store.add(s.copy(ts = now + 1, elapsed = 2, net = 2)); assertEquals(listOf(0, 2), Store(ctx, Prefs(ctx)) { CellScale() }.samples().map { it.net })
         store.clear(); assertEquals(0, store.doze().size)
     }
 

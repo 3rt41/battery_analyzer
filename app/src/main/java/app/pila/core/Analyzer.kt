@@ -566,6 +566,25 @@ object Analyzer {
         }.filter { it.ms >= 5 * 60_000 }.asReversed()
     }
 
+    /** Quanto si consuma in media, a schermo acceso e spento, a seconda di rete e segnale. */
+    fun situations(s: List<Sample>, fullMah: Double?): List<Situation> {
+        val counter = counterUsable(s, fullMah)
+        val n = Place.entries.size
+        val onMs = LongArray(n); val offMs = LongArray(n)
+        val on = DoubleArray(n); val off = DoubleArray(n)
+        fun bars(x: Sample) = when { x.signal < 0 -> null; x.signal == 0 -> Place.NONE; x.signal == 1 -> Place.WEAK; else -> Place.GOOD }
+        intervals(s) { a, b, dt ->
+            if (!a.onBattery) return@intervals
+            val d = drop(a, b, fullMah, counter)
+            val net = when (a.net) { Net.WIFI -> Place.WIFI; Net.MOBILE -> Place.MOBILE; Net.OFFLINE -> Place.OFFLINE; else -> null }
+            // Il segnale si legge solo ogni tanto: se è cambiato nel mezzo, quel tratto non si può attribuire.
+            for (p in listOfNotNull(Place.ALL, net, bars(a).takeIf { it == bars(b) })) {
+                if (a.screenOn) { onMs[p.ordinal] += dt; on[p.ordinal] += d } else { offMs[p.ordinal] += dt; off[p.ordinal] += d }
+            }
+        }
+        return Place.entries.map { Situation(it, onMs[it.ordinal], on[it.ordinal], offMs[it.ordinal], off[it.ordinal]) }
+    }
+
     /**
      * La lettura al distacco dell'ultima ricarica arrivata almeno a [FULL]. Se da allora la batteria non è ancora scesa e il
      * telefono è di nuovo in carica, era solo il cavo mosso: vale la ricarica prima.

@@ -1,6 +1,8 @@
 package app.pila
 
 import app.pila.core.DozeMark
+import app.pila.core.Place
+import app.pila.core.Net
 import app.pila.core.LiveLevel
 import app.pila.core.Use
 import app.pila.core.Rest
@@ -130,6 +132,21 @@ class AnalyzerTest {
         days(1).let { assertEquals(Level.SEVERE, it.off); assertEquals(Level.HIGH, it.overall); assertEquals("Per ora è un episodio", it.findings.last().title) }
         days(4).let { assertEquals(Level.SEVERE, it.overall); assertEquals("Si ripete da giorni", it.findings.last().title) }
         assertEquals(Level.NORMAL, days(0).overall)
+    }
+
+    @Test fun `consumo medio per rete e segnale`() {
+        val f = Fake(t0)
+        fun add(m: Int, rate: Double, on: Boolean, net: Int, bars: Int) { val n = f.out.size; f.run(m, rate, on, signal = bars); for (i in n until f.out.size) f.out[i] = f.out[i].copy(net = net) }
+        add(60, 10.0, true, Net.WIFI, 3); add(240, 1.0, false, Net.WIFI, 3); add(60, 15.0, true, Net.MOBILE, 3)
+        add(180, 3.0, false, Net.MOBILE, 1); add(20, 6.0, true, Net.OFFLINE, 0); f.add(false)
+        val by = Analyzer.situations(f.out, 4700.0).associateBy { it.place }
+        assertEquals(10.0, by[Place.WIFI]!!.onRate!!, .2); assertEquals(1.0, by[Place.WIFI]!!.offRate!!, .1)
+        assertEquals(15.0, by[Place.MOBILE]!!.onRate!!, .2); assertEquals(3.0, by[Place.WEAK]!!.offRate!!, .1)
+        assertEquals(12.5, by[Place.GOOD]!!.onRate!!, .3)
+        // venti minuti senza rete non bastano per una media
+        assertEquals(null, by[Place.OFFLINE]!!.onRate); assertTrue(by[Place.OFFLINE]!!.onMs > 0)
+        assertEquals("Con dati mobili, a schermo spento, consumi 3,0 volte tanto che con il Wi-Fi", app.pila.ui.contrast(by))
+        assertEquals(null, app.pila.ui.contrast(by.filterKeys { it == Place.WIFI }))
     }
 
     @Test fun `i watt dal livello tornano con l'energia della batteria`() {

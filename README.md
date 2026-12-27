@@ -5,7 +5,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 ![Schermate, con dati di esempio](docs/schermate.png)
 
 - **Ora**: livello, autonomia stimata, watt, giudizio sul consumo, tempo e percentuale usati a schermo acceso e spento. La curva, delle ultime 24 ore o dall'ultima carica ad almeno il 95%, è colorata per schermo acceso, spento, doze e ricarica: toccando un tratto si legge quanto è costato.
-- **Consumi**: ritmo in %/ora su una scala di normalità, cause del consumo anomalo, app che pesano di più, app da considerare normali, ore di schermo degli ultimi 7 giorni.
+- **Consumi**: ritmo in %/ora su una scala di normalità, cause del consumo anomalo, consumo medio all'ora per rete e segnale, app che pesano di più, app da considerare normali, ore di schermo degli ultimi 7 giorni.
 - **Ricarica**: watt in tempo reale, confronto con il massimo del telefono, caricatore e cavo che servono per raggiungerlo, storico.
 - **Salute**: capacità attuale rispetto a quella di fabbrica, cicli, abitudini che usurano la batteria.
 - **Avvisi**: limite di carica (80, 85 o 90%), surriscaldamento, consumo anomalo a schermo spento.
@@ -17,6 +17,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 | Consumo a schermo acceso/spento | Letture a ogni cambio di livello, schermo, spina o doze, ogni 2 minuti a schermo acceso e ogni 30 s in carica. Nessun wakelock, nessuna sveglia |
 | Decimali in ricarica | Android dà solo percentuali intere: i decimali sono stimati dalla carica entrata dopo l'ultimo scatto e si riallineano a ogni scatto |
 | Doze | Gli avvisi di Android quando entra ed esce dal doze, leggero (da Android 13) e profondo. Si registra da quando Pila è attiva: il passato non è ricostruibile |
+| Consumo per situazione | Tutto lo storico a batteria, diviso per schermo, rete dati (registrata dalla 1.16) e tacche di segnale. Serve almeno mezz'ora a schermo acceso o 2 ore a schermo spento in ciascuna |
 | App normali | Il tempo in cui l'app segnata lavora a schermo spento, o è a schermo, esce dal giudizio, dalla media e dagli avvisi, ma solo se così il ritmo scende. Se l'app è attiva quasi sempre (oltre l'80% del tempo a schermo spento in 7 giorni) si smette solo di indicarla come causa. Il consumo totale resta scritto |
 | Consumo di Pila | Tempo di processore del processo mentre l'app non è aperta, in Impostazioni |
 | Consumo per app a schermo | Consumo misurato in ogni intervallo, assegnato all'app in primo piano |

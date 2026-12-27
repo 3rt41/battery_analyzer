@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -16,6 +18,7 @@ import app.pila.core.CapacityMeasure
 import app.pila.core.ChargeSession
 import app.pila.core.Fmt
 import app.pila.core.LevelCheck
+import app.pila.core.Net
 import app.pila.core.PhoneSpec
 import app.pila.core.Phones
 import app.pila.core.Protocol
@@ -35,6 +38,7 @@ data class BatteryFacts(
 class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     private val bm = ctx.getSystemService(BatteryManager::class.java)
     private val pm = ctx.getSystemService(PowerManager::class.java)
+    private val cm = ctx.getSystemService(ConnectivityManager::class.java)
     private val tm = ctx.getSystemService(TelephonyManager::class.java)
 
     private fun intent(): Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -71,8 +75,24 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             brightness = brightness(),
             signal = runCatching { if (Build.VERSION.SDK_INT >= 28) tm?.signalStrength?.level else null }.getOrNull() ?: -1,
             gap = gap,
+            net = net(),
         )
     }
+
+    /**
+     * Si guardano tutte le reti e non quella attiva: durante il doze Android la nasconde alle app, e sembrerebbe di essere
+     * senza rete.
+     */
+    @Suppress("DEPRECATION")
+    fun net(): Int = runCatching {
+        val on = cm.allNetworks.mapNotNull(cm::getNetworkCapabilities).filter { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        when {
+            on.any { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) } -> Net.WIFI
+            on.any { it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } -> Net.MOBILE
+            on.isEmpty() -> Net.OFFLINE
+            else -> Net.UNKNOWN
+        }
+    }.getOrDefault(Net.UNKNOWN)
 
     /** Correzione da applicare alle letture, secondo le celle impostate e ciò che le ricariche hanno mostrato. */
     fun scale(): CellScale {

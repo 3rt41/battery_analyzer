@@ -19,6 +19,7 @@ import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
 import app.pila.core.Rest
+import app.pila.core.Situation
 import app.pila.core.Stretch
 import app.pila.core.Sample
 import app.pila.core.Verdict
@@ -88,6 +89,8 @@ data class UiState(
     val rising: LiveLevel? = null,
     /** Dal distacco dell'ultima ricarica arrivata almeno al 95%. */
     val sinceFull: Curve? = null,
+    /** Consumo medio per rete e segnale, su tutto lo storico. */
+    val situations: List<Situation> = emptyList(),
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -240,7 +243,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull,
+                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full),
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }
