@@ -115,6 +115,22 @@ class ScreenshotTest {
         at((use.start + use.end) / 2) { click(it) }
         rule.onNodeWithText("Tocca un tratto della curva").assertExists()
     }
+    @Test fun `il grafico passa dalle 24 ore all'ultima carica`() {
+        val s = state(false, false)
+        val f = Fake(now - 53 * h, 97.0)
+        for (k in 0 until 6) f.run(60, 9.0, true).run(if (k == 2) 40 else 400, .7, false).run(if (k == 2) 20 else 45, 6.0, true)
+        while (f.ts < now) f.run(10, .5, false)
+        f.add(false)
+        val rests = listOf(Rest(now - 51 * h, now - 46 * h, 5 * h, 0, 3.0))
+        shot("1-ora-dalla-carica", s.copy(sinceFull = Curve(f.out.first().ts, 97, f.out, Analyzer.stretches(f.out, rests, 4700.0), rests)), Tab.NOW)
+        rule.onNodeWithText("Ultime 24 ore").assertExists()
+        rule.onNodeWithText("Dall'ultima carica").performClick()
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithText("Dal 97%, ven 18 dic, 13:40").assertExists()
+        rule.onNodeWithContentDescription("Livello della batteria", substring = true).performTouchInput { click(Offset(width * .22f, height * .5f)) }
+        rule.mainClock.advanceTimeBy(500)
+        save("1-ora-dalla-carica")
+    }
     /** Spotify segnata come normale: il giudizio cambia, il numero vero resta scritto. */
     @Test fun consumiNormale() {
         val s = state(true, false)

@@ -132,6 +132,41 @@ class AnalyzerTest {
         assertEquals(Level.NORMAL, days(0).overall)
     }
 
+    @Test fun `i watt dal livello tornano con l'energia della batteria`() {
+        // i tempi letti su un Find X5 vero: 30-40% in 3 min ... 90-100% in 20
+        val f = Fake(t0, 30.0, 4800.0)
+        for (m in listOf(3, 3, 4, 7, 7, 12, 20)) f.run(m, 600.0 / m, false, plugged = 1, watts = { 3.0 })
+        val c = Analyzer.charges(f.add(false).out, 4800.0).single()
+        assertTrue(c.estimated)
+        val wh = c.decades.sumOf { it.watts!! * it.ms } / h
+        assertTrue(c.decades.size >= 6); assertEquals(c.decades.size * .1 * 4.8 * 4.07, wh, .3)
+    }
+
+    @Test fun `una corrente già smentita non vale all'inizio della ricarica dopo`() {
+        val old = Fake(t0, 30.0).run(40, 90.0, false, plugged = 1, watts = { 4.0 }).run(300, 5.0, false)
+        old.level = 30.0
+        val s = old.run(5, 90.0, false, plugged = 1, watts = { 4.0 }).add(false, plugged = 1, w = 4.0).out
+        val check = LevelCheck.of(LevelCheck.lastCharge(s), 4700.0)!!
+        assertTrue(!check.ready)
+        val ui = app.pila.ui.UiState(s.last().ts, s.last(), check = check, charges = Analyzer.charges(s, 4700.0))
+        assertEquals(check.recentW, ui.chargeW, 1e-9); assertTrue(ui.chargeW > 12)
+        assertEquals(4.0, ui.copy(charges = emptyList()).chargeW, .1)
+    }
+
+    @Test fun `dall'ultima carica ad almeno il 95`() {
+        val f = Fake(t0, 60.0).run(60, 40.0, false, plugged = 1) // arriva al 99
+        val off = f.ts
+        f.run(600, 5.0, false).run(30, 60.0, false, plugged = 1) // fino all'80: non conta
+        f.run(60, 5.0, false)
+        assertEquals(off, Analyzer.sinceFull(f.out)!!.ts)
+        // adesso ricarica fino a 100 e il cavo si muove: resta la scarica di prima finché non si stacca davvero
+        f.run(60, 60.0, false, plugged = 1).run(2, 1.0, false).run(5, 5.0, false, plugged = 1)
+        assertEquals(off, Analyzer.sinceFull(f.out)!!.ts)
+        val now = f.ts
+        assertEquals(now, Analyzer.sinceFull(f.run(3, 5.0, true).out)!!.ts)
+        assertEquals(null, Analyzer.sinceFull(Fake(t0, 40.0).run(30, 60.0, false, plugged = 1).run(60, 5.0, false).out))
+    }
+
     @Test fun `perdonare un'app non peggiora il giudizio`() {
         val s = Fake(t0).run(60, 10.0, true).run(60, 25.0, true).run(180, 5.0, false).run(300, 1.0, false).add(false).out
         val light = t0..t0 + h; val heavy = t0 + h..t0 + 2 * h; val music = t0 + 2 * h..t0 + 5 * h

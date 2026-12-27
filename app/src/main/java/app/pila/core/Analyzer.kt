@@ -22,6 +22,7 @@ object Analyzer {
     private val MARKS = listOf(20, 50, 80)
     private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
+    private const val FULL = 95
     private const val PAUSE = 10 * 60_000L
     private const val MAINTENANCE = 20 * 60_000L
 
@@ -563,6 +564,20 @@ object Analyzer {
                 drain(slice(s, g.first().start, g.last().end), fullMah).offPct,
             )
         }.filter { it.ms >= 5 * 60_000 }.asReversed()
+    }
+
+    /**
+     * La lettura al distacco dell'ultima ricarica arrivata almeno a [FULL]. Se da allora la batteria non è ancora scesa e il
+     * telefono è di nuovo in carica, era solo il cavo mosso: vale la ricarica prima.
+     */
+    fun sinceFull(s: List<Sample>): Sample? {
+        var low = Int.MAX_VALUE
+        for (i in s.lastIndex downTo 1) {
+            low = min(low, s[i].level)
+            if (!s[i].onBattery || s[i - 1].onBattery || s[i - 1].level < FULL) continue
+            if (s.last().onBattery || low <= s[i].level - TOP_UP) return s[i]
+        }
+        return null
     }
 
     /**

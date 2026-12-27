@@ -51,21 +51,23 @@ import kotlin.math.roundToInt
 
 private const val DOZE_FILL = .38f
 
-/** Il livello nelle 24 ore: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo. */
+/** Il livello tra [from] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo. */
 @Composable
 fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, from: Long, to: Long, start: Long? = null) {
     val c = Pila.colors
     var picked by remember { mutableStateOf(start) }
     val list by rememberUpdatedState(stretches)
     val range by rememberUpdatedState(from to to)
+    // Oltre le 24 ore la stessa ora torna più volte: serve anche il giorno.
+    val days = to - from > 25 * 3_600_000L
     val sel = stretches.firstOrNull { it.start == picked }
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
-    Column(Modifier.semantics { contentDescription = "Livello della batteria nelle ultime 24 ore. " + stretches.joinToString(". ") { "${name(it)} ${times(it)}: ${change(it)}" } }) {
+    Column(Modifier.semantics { contentDescription = "Livello della batteria. " + stretches.joinToString(". ") { "${name(it)} ${times(it)}: ${change(it)}" } }) {
         // Due righe sempre: il grafico non si sposta quando si sceglie un tratto.
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(sel?.let { "${name(it)}, ${times(it)}" } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
+                Text(sel?.let { if (days) "${name(it).substringAfter("Schermo ").replaceFirstChar(Char::uppercase)}, ${Fmt.day(it.start)} ${times(it)}" else "${name(it)}, ${times(it)}" } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
                 Text(sel?.let(::detail) ?: "Vedi quanto ha consumato quel periodo", style = Pila.small, color = c.muted, maxLines = 1)
             }
             if (sel != null) Text(change(sel), style = Pila.figure, color = color(sel.use, c))
@@ -129,7 +131,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 if (z - a > t.size.width + 8.dp.toPx()) drawText(t, topLeft = Offset((a + z - t.size.width) / 2, y(0) - t.size.height - 4.dp.toPx()))
             }
             for (k in 0..3) {
-                val t = measurer.measure(Fmt.time(from + (to - from) * k / 3), axis)
+                val t = measurer.measure((from + (to - from) * k / 3).let { if (days) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
                 val tx = left + w * k / 3 - if (k == 0) 0f else if (k == 3) t.size.width.toFloat() else t.size.width / 2f
                 drawText(t, topLeft = Offset(tx, size.height - t.size.height))
             }

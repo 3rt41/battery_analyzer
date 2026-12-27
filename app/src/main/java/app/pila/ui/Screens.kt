@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -132,8 +133,18 @@ fun NowScreen(s: UiState, a: Actions) {
         ScreenSplit(r.stats)
     }
     if (s.timeline.size > 1) Panel {
-        Title("Ultime 24 ore")
-        DayChart(s.timeline, s.stretches, s.rests, s.now - 86_400_000, s.now)
+        var wide by rememberSaveable { mutableStateOf(false) }
+        val f = s.sinceFull?.takeIf { wide }
+        if (f == null) Title("Ultime 24 ore") else Title("Dal ${f.level}%, ${Fmt.dayTime(f.from).lowercase()}")
+        if (s.sinceFull != null) Row(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("24 ore", !wide, { wide = false })
+            Pill("Dall'ultima carica", wide, { wide = true })
+        }
+        // Cambiando intervallo il tratto scelto non vale più.
+        key(wide) {
+            if (f == null) DayChart(s.timeline, s.stretches, s.rests, s.now - 86_400_000, s.now)
+            else DayChart(f.samples, f.stretches, f.rests, f.from, s.now)
+        }
     }
 }
 
@@ -551,7 +562,7 @@ private fun Decades(list: List<ChargeStep>, estimated: Boolean) {
     val slowest = list.maxOf { it.ms }
     val best = list.minBy { it.ms }
     Panel {
-        Title("Ogni 10%", if (estimated) "Tempo e watt medi, stimati dalla salita del livello" else "Tempo e watt medi in batteria")
+        Title("Ogni 10%", if (estimated) "Tempo e watt entrati in batteria, calcolati da quanto è salita" else "Tempo e watt medi entrati in batteria")
         Gap(8.dp)
         list.forEach { d ->
             val top = d === best

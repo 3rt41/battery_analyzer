@@ -49,6 +49,9 @@ data class DrainReport(
     val spared: Pair<List<String>, List<String>> = emptyList<String>() to emptyList(),
 )
 
+/** La curva del livello con i suoi periodi, da [from] ad adesso. */
+data class Curve(val from: Long, val level: Int, val samples: List<Sample>, val stretches: List<Stretch>, val rests: List<Rest>)
+
 /** Un'app che l'utente ha segnato come normale. */
 data class NormalApp(val pkg: String, val label: String)
 
@@ -83,11 +86,17 @@ data class UiState(
     val normal: List<NormalApp> = emptyList(),
     /** Percentuale con i decimali, solo mentre sale. */
     val rising: LiveLevel? = null,
+    /** Dal distacco dell'ultima ricarica arrivata almeno al 95%. */
+    val sinceFull: Curve? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
     /** Watt in ingresso: quelli del telefono se reggono al controllo, altrimenti quelli dedotti dal livello. */
-    val chargeW get() = if (check?.sensorOk == false) check.recentW else maxOf(0.0, live?.watts ?: 0.0)
+    val chargeW: Double get() {
+        // Se nell'ultima ricarica conclusa la corrente dichiarata non tornava, non le si crede nemmeno all'inizio di questa.
+        val doubted = check != null && !check.ready && check.points >= 3 && charges.firstOrNull { now - it.session.end > 5 * 60_000 }?.estimated == true
+        return if (check?.sensorOk == false || doubted) check!!.recentW else maxOf(0.0, live?.watts ?: 0.0)
+    }
 }
 
 class PilaViewModel(app: Application) : AndroidViewModel(app) {
@@ -205,7 +214,13 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val sys = if (usage) Analyzer.screenByDay(week.get()?.screen.orEmpty(), now, 7) else own
         val days = own.zip(sys) { a, b -> if (a.ms >= b.ms) a else b }
         val day = Analyzer.slice(all, now - DAY)
-        val rests = Analyzer.rests(Analyzer.doze(pila.store.doze(), all, now), all, now - DAY, now, full)
+        val doze = Analyzer.doze(pila.store.doze(), all, now)
+        val rests = Analyzer.rests(doze, all, now - DAY, now, full)
+        val sinceFull = Analyzer.sinceFull(all)?.let { a ->
+            val s = Analyzer.slice(all, a.ts)
+            val r = Analyzer.rests(doze, all, a.ts, now, full)
+            Curve(a.ts, a.level, s, Analyzer.stretches(s, r, full), r)
+        }
         val sessions = Analyzer.sessions(all).asReversed().take(20)
         // Il controllo dei watt vale sull'ultima ricarica che ha davvero caricato, o su quella in corso.
         val plugged = all.lastOrNull()?.onBattery == false
@@ -225,7 +240,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(),
+                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull,
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }
