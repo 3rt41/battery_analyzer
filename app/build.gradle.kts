@@ -12,8 +12,8 @@ android {
         applicationId = "app.pila"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.25"
+        versionCode = 27
+        versionName = "1.26"
     }
 
     // Chiave versionata apposta: ogni build, ovunque fatta, aggiorna l'app senza perdere lo storico.

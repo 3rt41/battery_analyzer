@@ -14,6 +14,12 @@ object Fmt {
 
     fun watts(v: Double): String = if (v >= 100) int(v) else dec(v)
 
+    /** Al secondo: "8 s", "3 min 05 s". */
+    fun exact(ms: Long): String {
+        val s = (ms + 500) / 1000
+        return if (s < 60) "$s s" else if (s < 3600) "${s / 60} min ${"%02d".format(s % 60)} s" else duration(ms)
+    }
+
     fun duration(ms: Long): String {
         val m = (ms / 60_000.0).roundToInt()
         return when {

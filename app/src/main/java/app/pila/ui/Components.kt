@@ -54,6 +54,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.pila.core.AppTimes
 import app.pila.core.DayScreen
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
@@ -331,11 +332,11 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     val (top, rest) = d.apps.withIndex().partition { (i, x) -> i < 3 || x.second >= 10 * 60_000 }
     var all by remember(d.dayStart) { mutableStateOf(false) }
     Text("Tocca un'app per vedere gli orari contati", Modifier.padding(bottom = 4.dp), style = Pila.small, color = c.muted)
-    for ((_, x) in top) AppTimes(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
+    for ((_, x) in top) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first])
     if (rest.isNotEmpty()) {
         Expandable(if (rest.size == 1) "Un'altra app" else "Altre ${rest.size} app", rest.sumOf { it.value.second }, all) { all = !all }
         if (all) Column(Modifier.padding(start = 14.dp)) {
-            for ((_, x) in rest) AppTimes(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
+            for ((_, x) in rest) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first])
         }
     }
     if (d.noApp >= 60_000) Expandable("Senza app", d.noApp, null) {}
@@ -347,12 +348,15 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
 
 /** Un'app e i suoi minuti; aperta, gli orari di cui sono la somma. */
 @Composable
-private fun AppTimes(name: String, ms: Long, times: List<LongRange>) {
-    var open by remember(name, times.firstOrNull()?.first) { mutableStateOf(false) }
-    Expandable(name, ms, if (times.isEmpty()) null else open) { open = !open }
-    if (open) for (x in times) Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
-        Text("${Fmt.time(x.first)} - ${Fmt.time(x.last)}", Modifier.weight(1f), style = Pila.small, color = Pila.colors.muted)
-        Text(Fmt.duration(x.last - x.first), style = Pila.small, color = Pila.colors.muted)
+private fun AppRow(name: String, ms: Long, times: AppTimes?) {
+    val c = Pila.colors
+    var open by remember(name, times?.spans?.firstOrNull()?.first?.first) { mutableStateOf(false) }
+    Expandable(name, ms, if (times == null) null else open) { open = !open }
+    if (!open || times == null) return
+    if (times.visits > 1) Text("Davanti ${times.visits} volte, in media ${Fmt.exact(ms / times.visits)}", Modifier.padding(start = 14.dp, bottom = 4.dp), style = Pila.small, color = c.ink)
+    for ((x, real) in times.spans) Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
+        Text("${Fmt.time(x.first)} - ${Fmt.time(x.last)}", Modifier.weight(1f), style = Pila.small, color = c.muted)
+        Text(Fmt.exact(real), style = Pila.small, color = c.muted)
     }
 }
 
