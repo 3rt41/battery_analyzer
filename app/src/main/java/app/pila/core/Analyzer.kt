@@ -397,6 +397,36 @@ object Analyzer {
         return Health(pct, full, designMah, confidence, valid.size, rejected = measures.size - valid.size.coerceAtMost(measures.size))
     }
 
+    /**
+     * La carica entrata ogni 10%, da corrente e contatore del telefono. Se la batteria è usurata ne entra meno in ogni tratto;
+     * se è il sensore a perdere colpi, i tratti a corrente alta e bassa non si somigliano.
+     */
+    fun intake(s: List<Sample>): List<Intake> {
+        class Sum { var mah = 0.0; var wh = 0.0; var ms = 0L; var n = 0 }
+        val sums = sortedMapOf<Int, Sum>()
+        for (x in sessions(s)) {
+            val c = slice(s, x.start, x.end)
+            // Il momento esatto in cui scatta un livello: se la ricarica è partita da lì, non si sa a che frazione di punto era.
+            fun edge(l: Int) = (1 until c.size).firstOrNull { c[it].level >= l && c[it - 1].level < l }
+            for (l in 0..90 step 10) {
+                val a = edge(l) ?: continue
+                val b = edge(l + 10) ?: continue
+                var mah = 0.0; var wh = 0.0; var ms = 0L; var longest = 0L
+                for (i in a until b) {
+                    val dt = c[i + 1].elapsed - c[i].elapsed
+                    longest = max(longest, dt); ms += dt
+                    mah += max(0, c[i].currentMa) * dt / HOUR
+                    wh += max(0.0, c[i].watts) * dt / HOUR
+                }
+                val counter = if (c[a].chargeUah > 0) (c[b].chargeUah - c[a].chargeUah) / 1000.0 else 0.0
+                // Come per la capacità: le due misure devono somigliarsi.
+                if (longest > 4 * 60_000 || mah <= 0 || counter > 0 && abs(counter - mah) / max(counter, mah) > .3) continue
+                sums.getOrPut(l) { Sum() }.let { it.mah += if (counter > 0) (mah + counter) / 2 else mah; it.wh += wh; it.ms += ms; it.n++ }
+            }
+        }
+        return sums.map { (l, x) -> Intake(l, l + 10, x.mah / x.n, x.wh / (x.ms / HOUR), x.n) }
+    }
+
     fun habits(s: List<Sample>): Habits {
         var hot = 0L; var full = 0L; var deep = 0
         intervals(s) { a, b, dt ->

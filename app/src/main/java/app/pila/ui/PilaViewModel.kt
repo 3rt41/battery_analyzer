@@ -16,6 +16,7 @@ import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
 import app.pila.core.Fmt
+import app.pila.core.Intake
 import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
@@ -92,6 +93,8 @@ data class UiState(
     val sinceFull: Curve? = null,
     /** Consumo medio per rete e segnale, su tutto lo storico. */
     val situations: List<Situation> = emptyList(),
+    /** La carica entrata ogni 10%. */
+    val intake: List<Intake> = emptyList(),
     /** Il nome delle app in [days]. */
     val names: Map<String, String> = emptyMap(),
 ) {
@@ -199,6 +202,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val t = days.last()
         val note = buildString {
             appendLine("Schermo oggi: in uso ${t.ms / 60_000} min, senza app ${t.noApp / 60_000}; Pila ${today(own)}; Android ${today(fresh?.screen.orEmpty())}, noto da ${fresh?.screenFrom?.let(Fmt::dayTime)}, settimana da ${past?.screenFrom?.let(Fmt::dayTime)}, incerti ${fresh?.unsure?.size}")
+            appendLine("Entrati ogni 10%: " + Analyzer.intake(all).joinToString { "${it.from}-${it.to} ${it.mah.toInt()} mAh ${Fmt.watts(it.watts)} W x${it.times}" })
             appendLine("Accesi senza app: " + t.idle.joinToString { "${Fmt.time(it.first)}-${Fmt.time(it.last)}" } + ", batteria ${t.idlePct?.let(Fmt::dec)}%")
             appendLine("Tratti più lunghi: " + t.spans.sortedByDescending { it.last - it.first }.take(10).sortedBy { it.first }.joinToString { x ->
                 val used = apps.sumOf { a -> maxOf(0L, minOf(a.end, x.last) - maxOf(a.start, x.first)) }
@@ -280,7 +284,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, names = days.flatMap { d -> d.apps.take(4) }.map { x -> x.first }.distinct().associateWith(pila.usage::label), health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full),
+                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), intake = Analyzer.intake(all),
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }

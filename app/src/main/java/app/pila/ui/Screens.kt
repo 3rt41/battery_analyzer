@@ -693,6 +693,23 @@ fun HealthScreen(s: UiState) {
             )
         }
     }
+    if (s.intake.size >= 3 && h.designMah != null) Panel {
+        val whole = h.designMah / 10
+        Title("Quanta carica entra", "mAh e watt ogni 10%, nelle tue ricariche. Da nuova ne entrerebbero ${Fmt.int(whole)}")
+        Gap(8.dp)
+        s.intake.forEach { x ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${x.from}-${x.to}%", Modifier.width(80.dp), style = Pila.body, color = c.ink)
+                Box(Modifier.weight(1f)) { Meter((x.mah / whole).toFloat(), c.energy) }
+                val end = androidx.compose.ui.text.style.TextAlign.End
+                Text("${Fmt.int(x.mah)} mAh", Modifier.width(86.dp), style = Pila.strong, color = c.ink, maxLines = 1, textAlign = end)
+                Text("${x.watts.roundToInt()} W", Modifier.width(50.dp), style = Pila.body, color = c.muted, maxLines = 1, textAlign = end)
+            }
+        }
+        val sum = s.intake.sumOf { it.mah }
+        val points = s.intake.sumOf { it.to - it.from }
+        Text("In tutto ${Fmt.int(sum)} mAh per il $points%: al 100% sarebbero circa ${Fmt.int(sum / points * 100)}", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+    }
     val trend = s.capacityTrend
     if (trend.size >= 3 && h.designMah != null) Panel {
         Title("Capacità nel tempo", "Una misura per ogni ricarica lunga")

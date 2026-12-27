@@ -147,6 +147,9 @@ data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange
     val noApp get() = maxOf(0L, ms - apps.sumOf { it.second })
 }
 
+/** Quanta carica entra tra due livelli, media di tutte le ricariche che li hanno attraversati per intero. */
+data class Intake(val from: Int, val to: Int, val mah: Double, val watts: Double, val times: Int)
+
 /** Tempo per salire dal [from]% al [to]%; [watts] è la potenza media in batteria in quel tratto. */
 data class ChargeStep(val from: Int, val to: Int, val ms: Long, val watts: Double? = null) {
     val perMinute get() = (to - from) / (ms / 60_000.0)

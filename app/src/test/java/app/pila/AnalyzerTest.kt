@@ -1,6 +1,7 @@
 package app.pila
 
 import app.pila.core.DozeMark
+import app.pila.core.Intake
 import app.pila.core.Place
 import app.pila.core.Net
 import app.pila.core.LiveLevel
@@ -448,6 +449,19 @@ class AnalyzerTest {
         assertEquals(CellScale(2, 2), one(.46, .45)); assertEquals(CellScale(1, 1), one(.93, .9))
         assertEquals(CellScale(2, 2), one(.55, .54)) // possibili entrambe: resta com'era
         assertNull(one(.95, .33)) // non tornano in nessun modo
+    }
+
+    @Test fun `quanta carica entra ogni 10 per cento`() {
+        // batteria da 4800 che ne tiene 3076, con i tempi di una ricarica vera
+        val f = Fake(t0, 25.0, 3076.0).run(2, 150.0, false, plugged = 1)
+        for (m in listOf(3, 3, 4, 7, 7, 12, 20)) f.run(m, 600.0 / m, false, plugged = 1)
+        val x = Analyzer.intake(f.add(false).out)
+        assertTrue(x.size >= 6); assertTrue(x.none { it.from < 30 })
+        for (i in x) assertEquals("${i.from}", 307.6, i.mah, 25.0)
+        assertEquals(3076.0, x.sumOf { it.mah } / x.size * 10, 90.0)
+        // una corrente che non torna col contatore non dà numeri
+        val bad = Fake(t0, 25.0, 3076.0).run(40, 100.0, false, plugged = 1, watts = { 3.0 }).add(false).out
+        assertEquals(emptyList<Intake>(), Analyzer.intake(bad))
     }
 
     @Test fun `schermo acceso senza nessuna app`() {
