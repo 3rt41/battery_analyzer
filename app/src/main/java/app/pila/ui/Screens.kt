@@ -299,10 +299,10 @@ private fun Situations(list: List<Situation>, days: Int) {
     val by = list.associateBy { it.place }
     val all = by[Place.ALL]?.takeIf { it.onMs + it.offMs > 0 } ?: return
     @Composable
-    fun line(x: Situation, strong: Boolean = false) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(x.place.label, Modifier.weight(1f), style = if (strong) Pila.strong else Pila.body, color = c.ink)
+    fun line(x: Situation, strong: Boolean = false, inner: Boolean = false) = Row(Modifier.fillMaxWidth().padding(start = if (inner) 18.dp else 0.dp, top = if (inner) 5.dp else 8.dp, bottom = if (inner) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(x.place.label, Modifier.weight(1f), style = if (strong) Pila.strong else if (inner) Pila.small else Pila.body, color = if (inner) c.muted else c.ink)
         for (rate in listOf(x.onRate, x.offRate)) Text(
-            rate?.let { "${Fmt.dec(it)}%" } ?: "in misura", Modifier.width(82.dp), style = if (rate == null) Pila.small else Pila.strong,
+            rate?.let { "${Fmt.dec(it)}%" } ?: "in misura", Modifier.width(82.dp), style = if (rate == null || inner) Pila.small else Pila.strong,
             color = if (rate == null) c.muted else c.ink, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1,
         )
     }
@@ -314,13 +314,14 @@ private fun Situations(list: List<Situation>, days: Int) {
             ) { Dot(k); Text(t, style = Pila.small, color = c.muted) }
         }
         line(all, strong = true)
+        Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.line))
         // Wi-Fi e dati si vedono da subito, così si sa che la misura è in corso; gli altri solo se è capitato.
-        for (group in listOf(listOf(Place.WIFI, Place.MOBILE, Place.OFFLINE), listOf(Place.GOOD, Place.WEAK, Place.NONE))) {
-            val rows = group.mapNotNull(by::get).filter { it.place == Place.WIFI || it.place == Place.MOBILE || it.onMs + it.offMs >= 10 * 60_000 }
-            if (rows.isEmpty()) continue
-            Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(c.line))
-            rows.forEach { line(it) }
-        }
+        fun met(vararg p: Place) = p.mapNotNull(by::get).filter { it.onMs + it.offMs >= 10 * 60_000 }
+        by[Place.WIFI]?.let { line(it) }
+        by[Place.MOBILE]?.let { line(it) }
+        // Sempre con segnale buono, ripeterebbe la riga dei dati mobili.
+        if (met(Place.WEAK, Place.NONE).isNotEmpty()) met(Place.GOOD, Place.WEAK, Place.NONE).forEach { line(it, inner = true) }
+        met(Place.OFFLINE).forEach { line(it) }
         contrast(by)?.let { Text(it, Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted) }
     }
 }
@@ -334,7 +335,7 @@ internal fun contrast(by: Map<Place, Situation>): String? {
             val (a, b) = r
             // Differenze di pochi decimi non contano, anche se in proporzione sono grandi.
             if (a == null || b == null || b <= 0 || a - b < .3 || a / b < 1.2) null
-            else a / b to "${p.label}, a schermo $screen, consumi " + (if (a / b >= 2) "${Fmt.dec(a / b)} volte tanto" else "il ${((a / b - 1) * 100).roundToInt()}% in più") +
+            else a / b to "${if (ref == Place.WIFI) p.label else "Con dati mobili e ${p.label.lowercase()}"}, a schermo $screen, consumi " + (if (a / b >= 2) "${Fmt.dec(a / b)} volte tanto" else "il ${((a / b - 1) * 100).roundToInt()}% in più") +
                 if (ref == Place.WIFI) " che con il Wi-Fi" else " che con segnale buono"
         }
     }.maxByOrNull { it.first }?.second

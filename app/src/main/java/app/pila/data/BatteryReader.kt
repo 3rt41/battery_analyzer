@@ -73,11 +73,17 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
             screenOn = screenOn,
             brightness = brightness(),
-            signal = runCatching { if (Build.VERSION.SDK_INT >= 28) tm?.signalStrength?.level else null }.getOrNull() ?: -1,
+            signal = signal(),
             gap = gap,
             net = net(),
         )
     }
+
+    /** In aereo il modem è spento: non è un segnale assente, che invece costa perché lo si cerca di continuo. */
+    private fun signal(): Int = runCatching {
+        val plane = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        if (Build.VERSION.SDK_INT >= 28 && !plane) tm?.signalStrength?.level else null
+    }.getOrNull() ?: -1
 
     /**
      * Si guardano tutte le reti e non quella attiva: durante il doze Android la nasconde alle app, e sembrerebbe di essere

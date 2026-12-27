@@ -79,7 +79,7 @@ class ScreenshotTest {
             Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
         ).copy(situations = listOf(
             Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
-            Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 50 * h, 600.0, 280 * h, 330.0), Situation(Place.WEAK, 10 * h, 180.0, 20 * h, 90.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
+            Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 14 * h, 210.0, 60 * h, 108.0), Situation(Place.WEAK, 23 * h / 4, 125.0, 16 * h, 100.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
         ), check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
     }
 

@@ -138,11 +138,13 @@ class AnalyzerTest {
         val f = Fake(t0)
         fun add(m: Int, rate: Double, on: Boolean, net: Int, bars: Int) { val n = f.out.size; f.run(m, rate, on, signal = bars); for (i in n until f.out.size) f.out[i] = f.out[i].copy(net = net) }
         add(60, 10.0, true, Net.WIFI, 3); add(240, 1.0, false, Net.WIFI, 3); add(60, 15.0, true, Net.MOBILE, 3)
-        add(180, 3.0, false, Net.MOBILE, 1); add(20, 6.0, true, Net.OFFLINE, 0); f.add(false)
+        add(180, 3.0, false, Net.MOBILE, 1); add(20, 6.0, true, Net.OFFLINE, 0)
+        add(60, 9.0, true, Net.WIFI, 0); add(20, 4.0, true, Net.OFFLINE, -1); f.add(false)
         val by = Analyzer.situations(f.out, 4700.0).associateBy { it.place }
-        assertEquals(10.0, by[Place.WIFI]!!.onRate!!, .2); assertEquals(1.0, by[Place.WIFI]!!.offRate!!, .1)
-        assertEquals(15.0, by[Place.MOBILE]!!.onRate!!, .2); assertEquals(3.0, by[Place.WEAK]!!.offRate!!, .1)
-        assertEquals(12.5, by[Place.GOOD]!!.onRate!!, .3)
+        assertEquals(9.5, by[Place.WIFI]!!.onRate!!, .2); assertEquals(1.0, by[Place.WIFI]!!.offRate!!, .1)
+        assertEquals(17.0 / (80 / 60.0), by[Place.MOBILE]!!.onRate!!, .3); assertEquals(3.0, by[Place.WEAK]!!.offRate!!, .1)
+        // il segnale conta solo con i dati mobili: né quello buono né quello assente in Wi-Fi entrano
+        assertEquals(15.0, by[Place.GOOD]!!.onRate!!, .3); assertEquals(20 * 60_000.0, by[Place.NONE]!!.onMs.toDouble(), 90_000.0)
         // venti minuti senza rete non bastano per una media
         assertEquals(null, by[Place.OFFLINE]!!.onRate); assertTrue(by[Place.OFFLINE]!!.onMs > 0)
         assertEquals("Con dati mobili, a schermo spento, consumi 3,0 volte tanto che con il Wi-Fi", app.pila.ui.contrast(by))

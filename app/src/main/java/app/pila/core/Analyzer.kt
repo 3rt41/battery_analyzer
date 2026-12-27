@@ -566,7 +566,10 @@ object Analyzer {
         }.filter { it.ms >= 5 * 60_000 }.asReversed()
     }
 
-    /** Quanto si consuma in media, a schermo acceso e spento, a seconda di rete e segnale. */
+    /**
+     * Quanto si consuma in media, a schermo acceso e spento, a seconda della rete. Il segnale divide solo il tempo passato con i
+     * dati mobili, compreso quello in cui sono caduti perché non c'era campo: in Wi-Fi non spiegherebbe niente.
+     */
     fun situations(s: List<Sample>, fullMah: Double?): List<Situation> {
         val counter = counterUsable(s, fullMah)
         val n = Place.entries.size
@@ -576,9 +579,14 @@ object Analyzer {
         intervals(s) { a, b, dt ->
             if (!a.onBattery) return@intervals
             val d = drop(a, b, fullMah, counter)
-            val net = when (a.net) { Net.WIFI -> Place.WIFI; Net.MOBILE -> Place.MOBILE; Net.OFFLINE -> Place.OFFLINE; else -> null }
+            val net = when (a.net) {
+                Net.WIFI -> Place.WIFI
+                Net.MOBILE -> Place.MOBILE
+                Net.OFFLINE -> if (a.signal == 0) Place.MOBILE else Place.OFFLINE
+                else -> null
+            }
             // Il segnale si legge solo ogni tanto: se è cambiato nel mezzo, quel tratto non si può attribuire.
-            for (p in listOfNotNull(Place.ALL, net, bars(a).takeIf { it == bars(b) })) {
+            for (p in listOfNotNull(Place.ALL, net, bars(a).takeIf { net == Place.MOBILE && it == bars(b) })) {
                 if (a.screenOn) { onMs[p.ordinal] += dt; on[p.ordinal] += d } else { offMs[p.ordinal] += dt; off[p.ordinal] += d }
             }
         }
