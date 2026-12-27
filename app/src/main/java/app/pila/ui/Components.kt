@@ -286,7 +286,7 @@ fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
             }, c.on.copy(alpha = if (sel == null || sel == i) 1f else .4f))
             val today = i == days.lastIndex
             if (d.ms >= 60_000) {
-                val m = d.ms / 60_000
+                val m = (d.ms + 30_000) / 60_000 // arrotonda come il titolo
                 val v = measurer.measure(if (m < 60) "${m}m" else "${m / 60}h ${"%02d".format(m % 60)}", if (today || sel == i) strong else axis)
                 drawText(v, topLeft = Offset(cx - v.size.width / 2, top + h - bh - v.size.height - 2.dp.toPx()))
             }
@@ -301,21 +301,26 @@ fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
 @Composable
 private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     val c = Pila.colors
-    if (d.spans.isEmpty()) return
-    val longest = d.spans.maxBy { it.last - it.first }
+    if (d.spans.isEmpty() && d.idle.isEmpty()) return
+    val longest = d.spans.maxByOrNull { it.last - it.first }
     Text("Quando", Modifier.padding(top = 20.dp, bottom = 10.dp), style = Pila.strong, color = c.ink)
     Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(c.raised)) {
-        for (x in d.spans) {
+        for ((x, color) in d.idle.map { it to c.muted.copy(alpha = .45f) } + d.spans.map { it to c.on }) {
             val a = size.width * ((x.first - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
             val b = size.width * ((x.last - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
-            drawRect(c.on, Offset(a, 0f), Size(max(1.dp.toPx(), b - a), size.height))
+            drawRect(color, Offset(a, 0f), Size(max(1.dp.toPx(), b - a), size.height))
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (h in listOf("0:00", "6:00", "12:00", "18:00", "24:00")) Text(h, style = Pila.tiny, color = c.muted)
     }
-    Text(
+    if (longest != null) Text(
         "Il tratto più lungo: ${Fmt.time(longest.first)} - ${Fmt.time(longest.last)}, ${Fmt.duration(longest.last - longest.first)}",
+        Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
+    )
+    if (d.idle.isNotEmpty()) Text(
+        "In grigio, non contate: ${Fmt.duration(d.idleMs)} in cui lo schermo risultava acceso senza nessuna app davanti" +
+            (d.idlePct?.let { ". Batteria usata: ${Fmt.dec(it)}%" } ?: ""),
         Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
     )
     if (d.apps.isEmpty()) return

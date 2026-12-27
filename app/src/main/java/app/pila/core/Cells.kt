@@ -29,6 +29,25 @@ object Cells {
         rawRatio > 0.67 -> 1
         else -> before
     }
+
+    /**
+     * I due fattori decisi insieme dalle ricariche lunghe: contatore e corrente non sono per forza riferiti allo stesso numero
+     * di celle. Valgono se una sola combinazione dà una capacità possibile con le due misure d'accordo; se sono più d'una
+     * si tiene [before], se è tra quelle.
+     */
+    fun decide(raw: List<CapacityMeasure>, designMah: Double, before: CellScale): CellScale? {
+        val m = raw.filter { it.points > 0 && it.counterMah > 0 && it.currentMah > 0 }.takeLast(8)
+        if (m.isEmpty()) return null
+        fun middle(v: List<Double>) = v.sorted()[v.size / 2]
+        val counter = middle(m.map { it.counterMah / it.points * 100 / designMah })
+        val current = middle(m.map { it.currentMah / it.points * 100 / designMah })
+        val fit = listOf(1, 2).flatMap { a -> listOf(1, 2).map { b -> CellScale(a, b) } }.filter { k ->
+            val x = current * k.current
+            val y = counter * k.counter
+            x in 0.5..1.15 && y in 0.5..1.15 && kotlin.math.abs(x - y) / maxOf(x, y) <= 0.2
+        }
+        return fit.singleOrNull() ?: before.takeIf { it in fit }
+    }
 }
 
 /** Una ricarica lunga vista da due misure indipendenti: contatore di carica e corrente sommata nel tempo. */

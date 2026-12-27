@@ -113,6 +113,7 @@ class MonitorService : Service() {
         thread = HandlerThread("monitor").apply { start() }
         handler = Handler(thread.looper)
         handler.post {
+            app.settle()
             val prev = app.store.last()
             // Un riavvio rapido del servizio non interrompe la serie.
             val gap = prev != null && System.currentTimeMillis() - prev.ts > 3 * 60_000
@@ -190,6 +191,7 @@ class MonitorService : Service() {
         val now = lastSession() ?: return
         val k = app.battery.scale()
         app.store.addMeasure(CapacityMeasure(now.start, now.gained, now.addedMah / k.counter, now.currentMah / k.current))
+        app.settle()
     }
 
     private fun full(): Double? {

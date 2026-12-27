@@ -438,6 +438,29 @@ class AnalyzerTest {
         assertEquals(listOf(h, 2 * h), d.map { it.ms })
     }
 
+    @Test fun `contatore e corrente possono leggere un numero diverso di celle`() {
+        // un Find X5 vero: raddoppiare anche il contatore darebbe 6.200 mAh su 4.800
+        val raw = listOf(CapacityMeasure(1, 41, 1258.0, 637.0), CapacityMeasure(2, 79, 2544.0, 1149.0))
+        for (design in listOf(4800.0, 5000.0)) assertEquals(CellScale(2, 1), Cells.decide(raw, design, CellScale(2, 2)))
+        val h = Analyzer.health(raw.map { it.scaled(CellScale(2, 1)) }, 4800.0, null)
+        assertEquals(64, h.percent); assertEquals(3076.0, h.fullMah!!, 5.0)
+        fun one(c: Double, i: Double) = Cells.decide(listOf(CapacityMeasure(1, 50, c * 2400, i * 2400)), 4800.0, CellScale(2, 2))
+        assertEquals(CellScale(2, 2), one(.46, .45)); assertEquals(CellScale(1, 1), one(.93, .9))
+        assertEquals(CellScale(2, 2), one(.55, .54)) // possibili entrambe: resta com'era
+        assertNull(one(.95, .33)) // non tornano in nessun modo
+    }
+
+    @Test fun `schermo acceso senza nessuna app`() {
+        val m = 60_000L
+        val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)
+        val apps = listOf(Span("x", t0, t0 + 2 * m), Span("y", t0 + 103 * m, t0 + 130 * m))
+        val idle = Analyzer.idle(lit, apps, 0)
+        assertEquals(listOf(t0 + 2 * m..t0 + 82 * m), idle)
+        assertEquals(listOf(t0..t0 + 2 * m, t0 + 100 * m..t0 + 130 * m), Analyzer.without(lit, idle))
+        // prima di sapere quali app erano aperte non si toglie niente
+        assertEquals(emptyList<LongRange>(), Analyzer.idle(lit, emptyList(), t0 + 200 * m))
+    }
+
     @Test fun `quando e in quali app e stato acceso lo schermo`() {
         val utc = TimeZone.getTimeZone("UTC")
         val a = t0 / 86_400_000 * 86_400_000; val m = 60_000L

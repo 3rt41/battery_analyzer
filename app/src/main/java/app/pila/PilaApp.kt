@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Process
 import android.os.SystemClock
 import app.pila.core.Analyzer
+import app.pila.core.Cells
 import app.pila.core.Health
 import app.pila.core.OwnCost
 import app.pila.data.BatteryReader
@@ -41,6 +42,15 @@ class PilaApp : Application() {
         val cpu = if (open) openCpu else Process.getElapsedCpuTime()
         val at = if (open) openAt else SystemClock.elapsedRealtime()
         return OwnCost(max(0, cpu - uiCpu), max(0, at - Process.getStartElapsedRealtime() - uiMs))
+    }
+
+    /** Ricontrolla con le ricariche lunghe già misurate quante celle leggono corrente e contatore. */
+    fun settle() {
+        val design = battery.designMah() ?: return
+        val k = Cells.decide(store.rawMeasures(), design, battery.scale()) ?: return
+        if (k == battery.scale()) return
+        prefs.currentFactor = k.current
+        prefs.counterFactor = k.counter
     }
 
     fun health(): Health {

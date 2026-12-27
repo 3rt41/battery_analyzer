@@ -183,13 +183,23 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         // Chi sta guardando ha lo schermo acceso anche dopo l'ultima lettura.
         all.lastOrNull()?.let { if (it.screenOn && now - it.ts in 1..3 * 60_000) own += it.ts..now }
         val older = Analyzer.screen(own, past?.screen.orEmpty(), past?.screenFrom, past?.unsure.orEmpty())
-        val spans = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
+        val lit = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
         val apps = past?.foreground.orEmpty().filter { it.start < recent }.map { it.copy(end = minOf(it.end, recent)) } + fresh?.foreground.orEmpty()
-        val days = Analyzer.screenByDay(spans, now, 7, apps = apps)
+        // Android dimentica le app aperte dopo un paio di giorni: quello che se ne è ricavato si conserva.
+        val known = listOfNotNull(past?.screenFrom, fresh?.screenFrom).minOrNull() ?: Long.MAX_VALUE
+        val saved = pila.prefs.idle.filter { it.last > now - 8 * DAY }
+        val idle = saved.filter { it.first < known } + Analyzer.idle(lit, apps, known).filter { x -> saved.none { it.first < known && it.last > x.first } }
+        if (idle != pila.prefs.idle) pila.prefs.idle = idle
+        val full = pila.health().run { fullMah ?: designMah }
+        val days = Analyzer.screenByDay(Analyzer.without(lit, idle), now, 7, apps = apps).map { d ->
+            val off = idle.filter { it.first < d.dayStart + DAY && it.last > d.dayStart }.map { maxOf(it.first, d.dayStart)..minOf(it.last, d.dayStart + DAY) }
+            if (off.isEmpty()) d else d.copy(idle = off, idlePct = off.sumOf { x -> Analyzer.drain(Analyzer.slice(all, x.first, x.last), full).run { onPct + offPct } })
+        }
         fun today(l: List<LongRange>) = Analyzer.screenByDay(l, now, 1).single().let { "${it.ms / 60_000} min in ${it.spans.size} tratti" }
         val t = days.last()
         val note = buildString {
             appendLine("Schermo oggi: in uso ${t.ms / 60_000} min, senza app ${t.noApp / 60_000}; Pila ${today(own)}; Android ${today(fresh?.screen.orEmpty())}, noto da ${fresh?.screenFrom?.let(Fmt::dayTime)}, settimana da ${past?.screenFrom?.let(Fmt::dayTime)}, incerti ${fresh?.unsure?.size}")
+            appendLine("Accesi senza app: " + t.idle.joinToString { "${Fmt.time(it.first)}-${Fmt.time(it.last)}" } + ", batteria ${t.idlePct?.let(Fmt::dec)}%")
             appendLine("Tratti più lunghi: " + t.spans.sortedByDescending { it.last - it.first }.take(10).sortedBy { it.first }.joinToString { x ->
                 val used = apps.sumOf { a -> maxOf(0L, minOf(a.end, x.last) - maxOf(a.start, x.first)) }
                 "${Fmt.time(x.first)}-${Fmt.time(x.last)} (app ${used / 60_000})"
@@ -200,6 +210,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun analyze(p: Period) {
         val now = System.currentTimeMillis()
+        pila.settle()
         val all = pila.store.samples()
         val usage = pila.usage.granted()
         val facts = pila.battery.facts()

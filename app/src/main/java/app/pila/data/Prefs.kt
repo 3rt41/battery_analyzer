@@ -58,6 +58,11 @@ class Prefs(context: Context) {
         get() = p.getStringSet("normal", null)?.toSet() ?: emptySet()
         set(v) = p.edit { putStringSet("normal", v) }
 
+    /** Tratti a schermo acceso senza nessuna app davanti. */
+    var idle: List<LongRange>
+        get() = p.getString("idle", null).orEmpty().split(',').mapNotNull { x -> x.split('-').mapNotNull(String::toLongOrNull).takeIf { it.size == 2 }?.let { it[0]..it[1] } }
+        set(v) = p.edit { putString("idle", v.joinToString(",") { "${it.first}-${it.last}" }) }
+
     var lastDrainAlert: Long
         get() = p.getLong("lastDrainAlert", 0)
         set(v) = p.edit { putLong("lastDrainAlert", v) }

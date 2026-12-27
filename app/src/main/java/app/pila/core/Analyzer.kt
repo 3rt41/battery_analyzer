@@ -23,6 +23,7 @@ object Analyzer {
     private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
     private const val FULL = 95
+    private const val IDLE = 10 * 60_000L
     private const val PAUSE = 10 * 60_000L
     private const val MAINTENANCE = 20 * 60_000L
 
@@ -506,6 +507,32 @@ object Analyzer {
         if (from == null) return own
         fun cut(l: List<LongRange>, a: Long, b: Long) = l.filter { it.first < b && it.last > a }.map { max(it.first, a)..min(it.last, b) }
         return cut(own, Long.MIN_VALUE, from) + unsure.flatMap { cut(own, max(it.first, from), it.last) } + cut(system, from, Long.MAX_VALUE)
+    }
+
+    /**
+     * I tratti lunghi in cui lo schermo risulta acceso ma nessuna app è davanti: per Android il telefono è "in uso" anche col
+     * display spento, per esempio dal sensore di prossimità. Solo da [from], da quando si sa quali app erano aperte.
+     */
+    fun idle(lit: List<LongRange>, apps: List<Span>, from: Long): List<LongRange> {
+        val out = ArrayList<LongRange>()
+        for (x in lit) {
+            var a = max(x.first, from)
+            for (u in apps) {
+                if (u.end <= a || u.start >= x.last) continue
+                if (u.start - a >= IDLE) out += a..u.start
+                a = max(a, u.end)
+            }
+            if (x.last - a >= IDLE) out += a..x.last
+        }
+        return out
+    }
+
+    /** [l] senza le parti coperte da [off]. */
+    fun without(l: List<LongRange>, off: List<LongRange>): List<LongRange> = off.fold(l) { acc, o ->
+        acc.flatMap { x ->
+            if (o.last <= x.first || o.first >= x.last) listOf(x)
+            else listOf(x.first..o.first, o.last..x.last).filter { it.last > it.first }
+        }
     }
 
     /** L'inizio del giorno di [now], o di [back] giorni prima. */

@@ -137,11 +137,13 @@ data class Health(
 data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: Int, val days: Int)
 
 /**
+ * @param ms acceso e in uso: i tratti [idle] non ci sono
  * @param spans quando lo schermo era acceso, uniti se la pausa è sotto il minuto
  * @param apps pacchetto e tempo a schermo, dal più lungo; vuoto se non si sa
  */
-data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange> = emptyList(), val apps: List<Pair<String, Long>> = emptyList()) {
-    /** Schermo acceso senza nessuna app davanti: blocco schermo, notifiche. */
+data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange> = emptyList(), val apps: List<Pair<String, Long>> = emptyList(), val idle: List<LongRange> = emptyList(), val idlePct: Double? = null) {
+    val idleMs get() = idle.sumOf { it.last - it.first }
+    /** Attimi senza nessuna app davanti: blocco schermo, notifiche. */
     val noApp get() = maxOf(0L, ms - apps.sumOf { it.second })
 }
 

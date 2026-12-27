@@ -74,7 +74,7 @@ class ScreenshotTest {
             .map { x ->
                 val m = 60_000L; val a = x.dayStart
                 val sp = listOf(7 * h + 10 * m..7 * h + 45 * m, 8 * h + 30 * m..8 * h + 42 * m, 13 * h..13 * h + 50 * m, 13 * h + 58 * m..14 * h + 20 * m).map { a + it.first..a + it.last }
-                x.copy(spans = sp, apps = listOf("a" to x.ms * 4 / 10, "b" to x.ms / 4, "c" to x.ms / 10, "d" to x.ms / 12, "e" to x.ms / 20))
+                x.copy(spans = sp, apps = listOf("a" to x.ms * 4 / 10, "b" to x.ms / 4, "c" to x.ms / 10, "d" to x.ms / 12, "e" to x.ms / 20), idle = listOf(a + 10 * h..a + 11 * h + 22 * m), idlePct = 1.4)
             }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(

@@ -94,6 +94,10 @@ class StoreTest {
         event(600, 15); event(630, 1); event(900, 15); event(912, 27)
         val x = app.pila.data.UsageReader(ctx).timeline(t - 1000, t + 1_000_000)
         assertEquals(listOf(11L, 380L, 100L), x.screen.map { (it.last - it.first) / 1000 })
+        // due finestre insieme: chiusa la seconda, resta davanti la prima
+        fun win(sec: Int, type: Int, p: String) = usm.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(t + 2_000_000 + sec * 1000L).setEventType(type).setPackage(p).setClass(p).build())
+        win(0, 1, "p"); win(10, 1, "q"); win(30, 2, "q"); win(60, 2, "p")
+        assertEquals(listOf("p" to 10L, "q" to 20L, "p" to 30L), app.pila.data.UsageReader(ctx).timeline(t + 2_000_000, t + 3_000_000).foreground.map { it.pkg to (it.end - it.start) / 1000 })
         assertEquals(t, x.screenFrom); assertEquals(listOf(t + 600_000..t + 900_000), x.unsure)
     }
 }
