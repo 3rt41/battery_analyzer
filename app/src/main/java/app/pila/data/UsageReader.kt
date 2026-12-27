@@ -22,7 +22,9 @@ data class UsageTimeline(
     /** Quando ogni app aveva un servizio attivo in primo piano. */
     val service: Map<String, List<LongRange>>,
 ) {
-    fun busy(pkgs: Set<String>) = Busy(foreground.filter { it.pkg in pkgs }.map { it.start..it.end }, service.filterKeys { it in pkgs }.values.flatten())
+    /** @param always app sempre attive: il loro tempo in background non si toglie */
+    fun busy(pkgs: Set<String>, always: Set<String>) =
+        Busy(foreground.filter { it.pkg in pkgs }.map { it.start..it.end }, service.filterKeys { it in pkgs && it !in always }.values.flatten())
 }
 
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */

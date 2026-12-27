@@ -169,13 +169,15 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         if (!usage) { official.reset(); week.reset() }
         val precise = if (usage) official.get() else null
         val normal = pila.prefs.normal
-        val habitual = if (usage && normal.isNotEmpty()) week.get()?.busy(normal) ?: Busy() else Busy()
+        val habits = if (usage && normal.isNotEmpty()) week.get() else null
+        val always = habits?.let { w -> Analyzer.alwaysOn(Analyzer.slice(all, now - 7 * DAY), w.service.filterKeys { it in normal }) }.orEmpty()
+        val habitual = habits?.busy(normal, always) ?: Busy()
 
         fun report(from: Long, to: Long): DrainReport {
             val s = Analyzer.slice(all, from, to)
             val stats = Analyzer.drain(s, full)
             val t = if (usage) pila.usage.timeline(from, to) else null
-            val skip = if (t != null) habitual + t.busy(normal) else habitual
+            val skip = Analyzer.lenient(s, full, if (t != null) habitual + t.busy(normal, always) else habitual)
             val judged = if (normal.isEmpty()) stats else Analyzer.drain(s, full, skip)
             val base = Analyzer.drain(Analyzer.slice(all, from - 14 * DAY, from), full, skip)
             val apps = if (t != null) Analyzer.apps(s, t.foreground, full, pila.usage::label) else emptyList()
@@ -187,7 +189,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             fun names(pkgs: Collection<String>, less: Boolean) = if (less) pkgs.filter { it in normal }.map(pila.usage::label).distinct().sorted() else emptyList()
             return DrainReport(
                 stats, verdict, apps, bg, judged,
-                names(apps.map { it.pkg }, stats.onMs - judged.onMs > 60_000) to names(t?.service?.keys.orEmpty(), stats.offMs - judged.offMs > 60_000),
+                names(apps.map { it.pkg }, stats.onMs - judged.onMs > 60_000) to names(t?.service?.keys.orEmpty() - always, stats.offMs - judged.offMs > 60_000),
             )
         }
 

@@ -255,7 +255,10 @@ class MonitorService : Service() {
         if (!Analyzer.standbyAnomaly(Analyzer.drain(pause, full()))) return
         // Chi ascolta musica a schermo spento consuma, ed è giusto così: quel tempo non conta.
         val normal = app.prefs.normal
-        val skip = if (normal.isEmpty() || !app.usage.granted()) Busy() else app.usage.timeline(now.ts - History.DAYS * History.DAY, now.ts).busy(normal)
+        val week = now.ts - History.DAYS * History.DAY
+        val skip = if (normal.isEmpty() || !app.usage.granted()) Busy() else app.usage.timeline(week, now.ts).run {
+            Analyzer.lenient(pause, full(), busy(normal, Analyzer.alwaysOn(app.store.samples(week), service.filterKeys { it in normal })))
+        }
         val d = Analyzer.drain(pause, full(), skip)
         // Una pausa storta capita: si disturba solo se succede da giorni.
         if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, full(), skip).offDays >= History.REPEATED) {

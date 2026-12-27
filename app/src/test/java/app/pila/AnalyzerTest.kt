@@ -132,6 +132,16 @@ class AnalyzerTest {
         assertEquals(Level.NORMAL, days(0).overall)
     }
 
+    @Test fun `perdonare un'app non peggiora il giudizio`() {
+        val s = Fake(t0).run(60, 10.0, true).run(60, 25.0, true).run(180, 5.0, false).run(300, 1.0, false).add(false).out
+        val light = t0..t0 + h; val heavy = t0 + h..t0 + 2 * h; val music = t0 + 2 * h..t0 + 5 * h
+        assertEquals(Busy(), Analyzer.lenient(s, 4700.0, Busy(on = listOf(light))))
+        assertEquals(Busy(listOf(heavy), listOf(music)), Analyzer.lenient(s, 4700.0, Busy(listOf(heavy), listOf(music))))
+        // sempre attiva: non può cancellare tutto lo schermo spento
+        val service = mapOf("auto" to listOf(t0..t0 + 10 * h), "music" to listOf(music))
+        assertEquals(setOf("auto"), Analyzer.alwaysOn(s, service))
+    }
+
     @Test fun `la percentuale con i decimali segue la carica vera`() {
         // corrente dichiarata dimezzata: si calibra sugli scatti già visti
         for (k in listOf(1.0, .5, 0.0)) {

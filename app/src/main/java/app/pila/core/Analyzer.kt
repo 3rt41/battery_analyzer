@@ -121,6 +121,23 @@ object Analyzer {
         }
     }
 
+    /**
+     * Le app di [service] quasi sempre attive a schermo spento, come una VPN o un'automazione: togliere il loro tempo
+     * toglierebbe tutto, quindi si smette solo di indicarle come causa.
+     */
+    fun alwaysOn(s: List<Sample>, service: Map<String, List<LongRange>>): Set<String> {
+        val total = drain(s, null).offMs
+        return service.filter { (_, on) -> total > 0 && drain(s, null, Busy(off = on)).offMs < total * .2 }.keys
+    }
+
+    /** Di [skip] resta solo ciò che alleggerisce il giudizio: perdonare un'app non deve far sembrare peggiore il resto. */
+    fun lenient(s: List<Sample>, fullMah: Double?, skip: Busy): Busy {
+        val all = drain(s, fullMah)
+        val less = drain(s, fullMah, skip)
+        fun worse(a: Double?, b: Double?) = a != null && b != null && b >= a
+        return Busy(if (worse(all.onRate, less.onRate)) emptyList() else skip.on, if (worse(all.offRate, less.offRate)) emptyList() else skip.off)
+    }
+
     /** @param skip periodi da non contare, perché l'utente ha detto che lì il consumo è normale */
     fun drain(s: List<Sample>, fullMah: Double?, skip: Busy = Busy()): DrainStats {
         val outOn = Outside(skip.on); val outOff = Outside(skip.off)

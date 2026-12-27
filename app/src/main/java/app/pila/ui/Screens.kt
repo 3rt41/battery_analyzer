@@ -231,7 +231,9 @@ fun DrainScreen(s: UiState, a: Actions) {
         IconLine(
             l.icon, l.color, headline(r.verdict.overall),
             if (r.verdict.overall == Level.UNKNOWN) NEEDED
-            else "${Fmt.dec(r.stats.totalPct)}% in ${Fmt.duration(r.stats.totalMs)} a batteria",
+            // Su più scariche la somma supera il 100% e non dice niente: conta il ritmo medio.
+            else if (s.period == Period.SINCE_CHARGE && r.stats.totalPct <= 100) "${Fmt.dec(r.stats.totalPct)}% in ${Fmt.duration(r.stats.totalMs)} a batteria"
+            else "In media ${Fmt.dec(r.stats.totalPct / (r.stats.totalMs / DrainStats.HOUR))}% all'ora, in ${Fmt.duration(r.stats.totalMs)} a batteria",
             style = Pila.title,
         )
         RateScale("Schermo acceso", c.on, r.judged.onRate, r.judged.onReady, Analyzer.ON_LIMITS, "mezz'ora", r.spared.first, r.stats.onRate)
@@ -288,7 +290,7 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
     }
     if (rate != null && !ready) Text("Presto per giudicare: serve almeno $needed", style = Pila.small, color = c.muted)
     if (spared.isNotEmpty()) Text(
-        "Senza ${spared.joinToString(" e ")}" + (whole?.let { ". Tutto compreso: ${Fmt.dec(it)}% all'ora" } ?: ""),
+        "Senza ${spared.dropLast(1).joinToString(", ") + (if (spared.size > 1) " e " else "") + spared.last()}" + (whole?.let { ". Tutto compreso: ${Fmt.dec(it)}% all'ora" } ?: ""),
         Modifier.padding(bottom = 8.dp), style = Pila.small, color = c.muted,
     )
     if (rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))

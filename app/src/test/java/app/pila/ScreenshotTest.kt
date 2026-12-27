@@ -126,6 +126,13 @@ class ScreenshotTest {
     @Test fun oraChiaro() = shot("1-ora-chiaro", state(false, false), Tab.NOW, dark = false)
     @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
     @Test fun consumi() = shot("2-consumi", state(true, false), Tab.DRAIN)
+    /** Più scariche nello stesso periodo: niente percentuali oltre il 100. */
+    @Test fun consumiGiorno() {
+        val s = state(true, false); val r = s.selected!!
+        shot("2-consumi-24", s.copy(period = Period.DAY, selected = r.copy(stats = r.stats.copy(onPct = 90.0, offPct = 52.0), spared = listOf("MacroDroid", "TikTok", "WhatsApp") to emptyList())), Tab.DRAIN)
+        rule.onNodeWithText("142", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("In media 7,3% all'ora", substring = true).assertExists()
+    }
     @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
