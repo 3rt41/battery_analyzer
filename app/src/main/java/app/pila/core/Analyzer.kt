@@ -22,6 +22,7 @@ object Analyzer {
     private val MARKS = listOf(20, 50, 80)
     private const val COMPARE = 30 * 60_000
     private const val SILENCE = 180_000L
+    private const val MAINTENANCE = 20 * 60_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
         for (i in 1 until s.size) {
@@ -468,19 +469,56 @@ object Analyzer {
     }
 
     /**
-     * A schermo acceso si legge ogni 30 secondi: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha
+     * A schermo acceso si legge almeno ogni 2 minuti: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha
      * congelato l'app, prima di dirci che lo schermo si spegneva. Quel tempo non è schermo acceso.
      */
     fun repair(s: List<Sample>): List<Sample> {
         val out = ArrayList<Sample>(s.size)
-        for (i in s.indices) {
-            val a = s[i]
-            out += a
-            val b = s.getOrNull(i + 1) ?: break
-            if (!a.screenOn || b.gap || b.elapsed - a.elapsed <= SILENCE || b.ts - a.ts <= SILENCE) continue
-            out += a.copy(ts = a.ts + TICK, elapsed = a.elapsed + TICK, uptime = min(a.uptime + TICK, b.uptime), screenOn = false)
+        for (b in s) {
+            out.lastOrNull()?.let { bridge(it, b) }?.let(out::add)
+            out += b
         }
         return out
+    }
+
+    /** La lettura da inserire tra [a] e [b] quando in mezzo lo schermo si è spento senza avvisare. */
+    fun bridge(a: Sample, b: Sample): Sample? {
+        if (!a.screenOn || b.gap || b.elapsed - a.elapsed <= SILENCE || b.ts - a.ts <= SILENCE) return null
+        return a.copy(ts = a.ts + TICK, elapsed = a.elapsed + TICK, uptime = min(a.uptime + TICK, b.uptime), screenOn = false)
+    }
+
+    /** I tratti di doze. Finiscono al cambio di stato, o prima se lo schermo si accende o si attacca la spina. */
+    fun doze(marks: List<DozeMark>, s: List<Sample>, now: Long): List<DozeSpan> = marks.mapIndexedNotNull { i, a ->
+        if (a.mode == 0) return@mapIndexedNotNull null
+        val next = marks.getOrNull(i + 1)
+        val after = slice(s, a.ts + 1, next?.ts ?: now)
+        val woke = after.firstOrNull { it.screenOn || !it.onBattery || it.gap }
+        val end = when {
+            // Pila è stata chiusa nel mezzo: vale solo ciò che ha visto.
+            woke?.gap == true || (woke == null && next?.start == true) -> after.lastOrNull { !it.gap && it.ts < (woke?.ts ?: Long.MAX_VALUE) }?.ts ?: a.ts
+            woke != null -> woke.ts
+            else -> next?.ts ?: now
+        }
+        DozeSpan(a.ts, end, a.mode == 2).takeIf { end > a.ts }
+    }
+
+    /** I periodi di riposo tra [from] e [to], dal più recente. */
+    fun rests(spans: List<DozeSpan>, s: List<Sample>, from: Long, to: Long, fullMah: Double?): List<Rest> {
+        val groups = ArrayList<ArrayList<DozeSpan>>()
+        for (x in spans) {
+            val d = DozeSpan(max(x.start, from), min(x.end, to), x.deep)
+            if (d.end <= d.start) continue
+            val g = groups.lastOrNull()
+            val prev = g?.last()
+            if (prev != null && d.start - prev.end <= MAINTENANCE && slice(s, prev.end, d.start).none { it.screenOn || !it.onBattery }) g += d
+            else groups += arrayListOf(d)
+        }
+        return groups.map { g ->
+            Rest(
+                g.first().start, g.last().end, g.filter { it.deep }.sumOf { it.end - it.start }, g.filter { !it.deep }.sumOf { it.end - it.start },
+                drain(slice(s, g.first().start, g.last().end), fullMah).offPct,
+            )
+        }.filter { it.ms >= 5 * 60_000 }.asReversed()
     }
 
     /** Schermo acceso in ogni ora dell'orologio tra [from] e [to]; la prima e l'ultima possono essere parziali. */

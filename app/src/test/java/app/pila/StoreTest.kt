@@ -1,9 +1,11 @@
 package app.pila
 
 import android.database.sqlite.SQLiteDatabase
+import app.pila.core.Analyzer
 import app.pila.core.CapacityMeasure
 import app.pila.core.CellLayout
 import app.pila.core.CellScale
+import app.pila.core.DozeMark
 import app.pila.data.Prefs
 import app.pila.data.Store
 import org.junit.Assert.assertEquals
@@ -44,6 +46,31 @@ class StoreTest {
         assertEquals(2, store.samples().size); assertEquals(2_352_000L, store.last()!!.chargeUah)
         k = CellScale()
         assertEquals(ma, store.samples().first().currentMa)
+    }
+
+    @Test fun `il passaggio dalla 1_10 conserva le letture`() {
+        val f = ctx.getDatabasePath("pila.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(f, null).use { db ->
+            db.execSQL("CREATE TABLE sample(ts INTEGER NOT NULL, elapsed INTEGER, uptime INTEGER, level INTEGER, charge INTEGER, ma INTEGER, mv INTEGER, temp INTEGER, plugged INTEGER, screen INTEGER, bright INTEGER, sig INTEGER, gap INTEGER)")
+            db.execSQL("CREATE TABLE measure(start INTEGER PRIMARY KEY, points INTEGER, counter REAL, current REAL)")
+            db.execSQL("INSERT INTO sample VALUES($now,1,1,50,2976000,-800,3900,300,0,1,40,3,0)")
+            db.execSQL("INSERT INTO measure VALUES($now,50,2300,2310)")
+            db.version = 2
+        }
+        val store = Store(ctx, Prefs(ctx)) { CellScale() }
+        val s = store.samples().single()
+        assertEquals(-800, s.currentMa); assertEquals(2_976_000L, s.chargeUah); assertEquals(1, store.measures().size)
+        store.addDoze(DozeMark(now, 2)); assertEquals(DozeMark(now, 2), store.doze().single())
+        store.clear(); assertEquals(0, store.doze().size)
+    }
+
+    @Test fun `la copia in memoria è uguale allo storico riparato`() {
+        val raw = Fake(now - 90 * 60_000, 80.0).run(5, 10.0, true).also { it.ts += 30 * 60_000 }.run(3, 1.0, false).run(4, 9.0, true).out
+        val store = Store(ctx, Prefs(ctx)) { CellScale() }
+        raw.forEach(store::add)
+        assertEquals(Analyzer.repair(raw), store.samples())
+        assertEquals(store.samples(), Store(ctx, Prefs(ctx)) { CellScale() }.samples())
+        assertEquals(raw.takeLast(2), store.samples(raw[raw.size - 2].ts))
     }
 
     @Test fun `scegliere le celle azzera le conclusioni precedenti`() {

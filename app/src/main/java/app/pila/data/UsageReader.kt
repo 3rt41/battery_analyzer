@@ -146,7 +146,7 @@ class UsageReader(private val ctx: Context) {
             stats.map { u ->
                 val pkg = packageOf(u.uid)
                 BackgroundUse(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), mah = u.mah, wakeMs = u.wakeMs)
-            }.filter { it.mah!! >= 1 && it.pkg != ctx.packageName }
+            }.filter { it.mah!! >= 1 }
                 .groupBy { it.label }
                 .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah!! }, wakeMs = l.sumOf { it.wakeMs }) }
                 .sortedByDescending { it.mah }

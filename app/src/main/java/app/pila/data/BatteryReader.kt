@@ -39,6 +39,13 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
 
     private fun intent(): Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
+    /** 0 = sveglio, 1 = doze leggero (visibile da Android 13), 2 = profondo. */
+    fun dozeMode(): Int = when {
+        pm.isDeviceIdleMode -> 2
+        Build.VERSION.SDK_INT >= 33 && pm.isDeviceLightIdleMode -> 1
+        else -> 0
+    }
+
     /** Lettura grezza, così come la dà il telefono. */
     fun read(screenOn: Boolean = pm.isInteractive, gap: Boolean = false): Sample? {
         val i = intent() ?: return null

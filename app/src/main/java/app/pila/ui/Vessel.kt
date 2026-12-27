@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,7 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
@@ -37,6 +41,9 @@ private val BUBBLES = listOf(
     Bubble(.12f, 3f, 5.2f, .10f), Bubble(.27f, 5f, 6.8f, .55f), Bubble(.44f, 2.5f, 4.6f, .80f), Bubble(.58f, 4f, 6.1f, .30f),
     Bubble(.71f, 3f, 5.0f, .65f), Bubble(.82f, 5.5f, 7.4f, .05f), Bubble(.93f, 2.5f, 4.9f, .45f),
 )
+
+private const val LIVELY = 7f
+private const val CALMING = 4f
 
 /** La batteria: il pannello si riempie, con un'onda lenta e qualche bollicina durante la ricarica. */
 @Composable
@@ -50,16 +57,29 @@ fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content
     }
     // Letto solo in disegno: a ogni fotogramma non si ricompone nulla.
     val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { time.floatValue = (it - start) / 1e9f }
+    var taps by remember { mutableIntStateOf(0) }
+    // Disegnare senza sosta tiene sveglio il processore: a batteria l'onda si calma da sola e riparte se la tocchi.
+    LaunchedEffect(charging, level, taps) {
+        var last = withFrameNanos { it }
+        var ran = 0f
+        while (charging || ran < LIVELY) {
+            if (charging) delay(26) // circa 30 fotogrammi al secondo
+            val now = withFrameNanos { it }
+            val dt = min(.1f, (now - last) / 1e9f)
+            last = now
+            ran += dt
+            time.floatValue += dt * if (charging) 1f else min(1f, (LIVELY - ran).coerceAtLeast(0f) / CALMING)
+        }
     }
 
     val low = level <= 15 && !charging
     val top = if (low) Color(0xFFC23A4B) else Color(0xFF15866D)
     val bottom = if (low) Color(0xFF7E2036) else Color(0xFF0B5A56)
     val path = remember { Path() }
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(Color(0xFF222849))) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(40.dp)).background(Color(0xFF222849))
+            .pointerInput(Unit) { detectTapGestures { taps++ } },
+    ) {
         Canvas(Modifier.matchParentSize()) {
             val t = time.floatValue
             val f = fill.value.coerceIn(0f, 1f)

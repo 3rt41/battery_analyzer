@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -26,15 +27,17 @@ import app.pila.core.Analyzer
 import app.pila.core.CapacityMeasure
 import app.pila.core.CellScale
 import app.pila.core.Cells
+import app.pila.core.DozeMark
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
 import app.pila.core.History
 import app.pila.core.LevelCheck
 import app.pila.core.Sample
+import kotlin.math.roundToInt
 
 /**
- * Registra una lettura quando cambia qualcosa (livello, schermo, spina) e ogni 30 secondi mentre lo schermo è
- * acceso o si è in carica. Non tiene wakelock: col telefono addormentato dorme anche lui.
+ * Registra una lettura quando cambia qualcosa (livello, schermo, spina, doze), ogni 2 minuti a schermo acceso e ogni 30
+ * secondi in carica. Non tiene wakelock e non mette sveglie: col telefono addormentato dorme anche lui.
  */
 class MonitorService : Service() {
     private val app get() = application as PilaApp
@@ -49,12 +52,20 @@ class MonitorService : Service() {
     private var levelW: Double? = null
     private var limitNotified = false
     private var heatNotified = false
+    private var dozeMode = 0
+    /** Ultima notifica mostrata, e livello a batteria a cui si riferisce. */
+    private var shown: Pair<String, String>? = null
+    private var shownLevel = -1
+    /** Da quando il telefono è a schermo spento e a batteria. */
+    private var pauseAt: Long? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 Intent.ACTION_SCREEN_ON -> record(true, force = true)
                 Intent.ACTION_SCREEN_OFF -> record(false, force = true)
+                Intent.ACTION_BATTERY_CHANGED -> if (worth(i)) record(interactive(), force = false)
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED, LIGHT_DOZE -> doze(start = false)
                 else -> record(interactive(), force = false)
             }
         }
@@ -64,6 +75,23 @@ class MonitorService : Service() {
             record(interactive(), force = false)
             schedule()
         }
+    }
+
+    /** Android manda questo avviso anche ogni pochi secondi: si decide da quello che contiene, senza interrogare nessuno. */
+    private fun worth(i: Intent): Boolean {
+        val p = last ?: return true
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val level = (i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100f / scale).roundToInt()
+        return level != p.level || i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != p.plugged
+    }
+
+    private fun doze(start: Boolean) {
+        val m = app.battery.dozeMode()
+        if (!start && m == dozeMode) return
+        dozeMode = m
+        app.store.addDoze(DozeMark(System.currentTimeMillis(), m, start))
+        // Una lettura a ogni passaggio, per sapere quanto cala la batteria durante il doze.
+        if (!start) record(interactive(), force = true)
     }
 
     private fun interactive() = getSystemService(PowerManager::class.java).isInteractive
@@ -87,12 +115,14 @@ class MonitorService : Service() {
             // Un riavvio rapido del servizio non interrompe la serie.
             val gap = prev != null && System.currentTimeMillis() - prev.ts > 3 * 60_000
             app.battery.read(gap = gap)?.let { store(it) }
+            doze(start = true)
             schedule()
         }
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED); addAction(LIGHT_DOZE)
         }
         ContextCompat.registerReceiver(this, receiver, f, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -116,6 +146,7 @@ class MonitorService : Service() {
         if (!s.onBattery && p?.level != s.level) checkCharge()
         if (p != null && !p.onBattery && s.onBattery) chargeEnded()
         alerts(p, s)
+        pauseAt = if (s.screenOn || !s.onBattery) null else pauseAt ?: s.elapsed
         if (p == null || p.screenOn != s.screenOn || p.plugged != s.plugged) schedule()
     }
 
@@ -129,13 +160,13 @@ class MonitorService : Service() {
     private fun schedule() {
         handler.removeCallbacks(tick)
         val s = last ?: return
-        if (s.screenOn || !s.onBattery) handler.postDelayed(tick, 30_000)
+        if (!s.onBattery) handler.postDelayed(tick, 30_000) else if (s.screenOn) handler.postDelayed(tick, 120_000)
     }
 
     /** Confronta le letture del telefono con la salita del livello: decide se raddoppiarle, e se fidarsene. */
     private fun checkCharge() {
         val design = app.battery.designMah() ?: return
-        fun check() = LevelCheck.of(LevelCheck.lastCharge(Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 86_400_000L)), full() ?: design)
+        fun check() = LevelCheck.of(LevelCheck.lastCharge(app.store.samples(System.currentTimeMillis() - 86_400_000L)), full() ?: design)
         val c = check()?.takeIf { it.ready } ?: return
         val k = app.battery.scale()
         app.prefs.currentFactor = Cells.factor(c.currentRatio?.div(k.current), k.current)
@@ -145,7 +176,7 @@ class MonitorService : Service() {
     }
 
     private fun lastSession() =
-        Analyzer.sessions(Analyzer.slice(app.store.samples(), System.currentTimeMillis() - 2 * 86_400_000L)).lastOrNull()
+        Analyzer.sessions(app.store.samples(System.currentTimeMillis() - 2 * 86_400_000L)).lastOrNull()
 
     private fun chargeEnded() {
         val c = lastSession() ?: return
@@ -161,7 +192,7 @@ class MonitorService : Service() {
     private fun full(): Double? {
         val now = System.currentTimeMillis()
         val k = app.battery.scale()
-        if (now - fullAt > 6 * 3_600_000L || fullMah == null || k != fullScale) {
+        if (now - fullAt > 6 * 3_600_000L || k != fullScale) {
             fullScale = k
             fullMah = app.health().run { fullMah ?: designMah }
             fullAt = now
@@ -171,6 +202,9 @@ class MonitorService : Service() {
 
     private fun updateStatus(s: Sample) {
         if (!s.screenOn) return // nessuno la vede, si aggiorna alla riaccensione
+        // A batteria si rifà solo quando scatta la percentuale.
+        if (s.onBattery && s.level == shownLevel) return
+        shownLevel = if (s.onBattery) s.level else -1
         val (title, text) = if (!s.onBattery) {
             val w = levelW ?: maxOf(0.0, s.watts)
             val left = app.battery.msToFull()?.let { "piena tra ${Fmt.duration(it)}" }
@@ -178,7 +212,7 @@ class MonitorService : Service() {
             else "${s.level}%, in carica a ${Fmt.watts(w)} W" to
                 listOfNotNull(Fmt.chargeSpeed(w), left, "${Fmt.dec(s.temp / 10.0)} °C").joinToString(" · ")
         } else {
-            val all = app.store.samples()
+            val all = app.store.samples(s.ts - 5 * 86_400_000L)
             val d = Analyzer.lastDischarge(all)?.let { Analyzer.drain(Analyzer.slice(all, it.first, it.last), full()) }
             val left = Analyzer.hoursLeft(s.level, d?.mixedRate)?.let { ", dura ancora circa ${Fmt.roughly(it)}" } ?: ""
             "${s.level}%$left" to listOfNotNull(
@@ -187,6 +221,8 @@ class MonitorService : Service() {
                 d?.offRate?.let { "${Fmt.dec(it)}%/h a riposo" },
             ).joinToString(" · ")
         }
+        if (shown == title to text) return
+        shown = title to text
         nm.notify(1, status(title, text))
     }
 
@@ -205,14 +241,14 @@ class MonitorService : Service() {
                 if (s.onBattery) "Chiudi le app pesanti e togli il telefono dal sole." else "Stacca il caricatore e lascia raffreddare il telefono.",
             )
         }
-        if (app.prefs.drainAlert && p != null && !p.screenOn && s.screenOn && s.ts - app.prefs.lastDrainAlert > 12 * 3_600_000L) {
+        if (app.prefs.drainAlert && p != null && !p.screenOn && s.screenOn && s.elapsed - (pauseAt ?: s.elapsed) >= DrainStats.JUDGE_OFF && s.ts - app.prefs.lastDrainAlert > 12 * 3_600_000L) {
             standbyDrain(s)
         }
     }
 
     /** Alla riaccensione controlla l'ultima pausa a schermo spento. */
     private fun standbyDrain(now: Sample) {
-        val recent = Analyzer.slice(app.store.samples(), now.ts - 16 * 3_600_000L)
+        val recent = app.store.samples(now.ts - 16 * 3_600_000L)
         val from = recent.subList(0, recent.lastIndex).indexOfLast { it.screenOn || !it.onBattery } + 1
         val d = Analyzer.drain(recent.subList(from, recent.size), full())
         // Una pausa storta capita: si disturba solo se succede da giorni.
@@ -241,6 +277,8 @@ class MonitorService : Service() {
 
     companion object {
         private const val STATUS = "status"
+        /** Costante pubblica solo da Android 13. */
+        private const val LIGHT_DOZE = "android.os.action.LIGHT_DEVICE_IDLE_MODE_CHANGED"
         private const val ALERTS = "alerts"
 
         fun start(c: Context) {

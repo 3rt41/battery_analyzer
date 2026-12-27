@@ -1,5 +1,6 @@
 package app.pila
 
+import app.pila.core.DozeMark
 import app.pila.core.Analyzer
 import app.pila.core.BackgroundUse
 import app.pila.core.CapacityMeasure
@@ -258,6 +259,33 @@ class AnalyzerTest {
         // i 20 minuti attaccato al 100% non contano
         assertEquals(47.0, c.total.ms / 60_000.0, 1.0)
         assertEquals((20..90 step 10).toList(), c.decades.map { it.from })
+    }
+
+    @Test fun `periodi di doze con le pause di manutenzione`() {
+        val m = 60_000L
+        val s = Fake(t0, 80.0).run(10, 10.0, true).run(400, 0.6, false).run(10, 10.0, true).run(60, 0.6, false).run(30, 60.0, false, plugged = 1).out
+        val marks = listOf(
+            DozeMark(t0, 0, true), DozeMark(t0 + 15 * m, 1), DozeMark(t0 + 60 * m, 2), DozeMark(t0 + 200 * m, 0), DozeMark(t0 + 205 * m, 2),
+            // il secondo riposo non viene mai chiuso: lo ferma il caricatore
+            DozeMark(t0 + 410 * m, 0), DozeMark(t0 + 440 * m, 1),
+        )
+        val spans = Analyzer.doze(marks, s, s.last().ts)
+        val r = Analyzer.rests(spans, s, t0, s.last().ts, 4700.0)
+        assertEquals(2, r.size)
+        assertEquals(t0 + 440 * m, r[0].start); assertEquals(t0 + 480 * m, r[0].end); assertEquals(0L, r[0].deepMs)
+        assertEquals(t0 + 15 * m, r[1].start); assertEquals(t0 + 410 * m, r[1].end)
+        assertEquals(45 * m, r[1].lightMs); assertEquals(345 * m, r[1].deepMs)
+        assertEquals(3.9, r[1].pct, .2)
+        // tagliato sul periodo scelto
+        assertEquals(t0 + 300 * m, Analyzer.rests(spans, s, t0 + 300 * m, t0 + 420 * m, 4700.0).single().start)
+    }
+
+    @Test fun `il doze non si estende dove Pila non guardava`() {
+        val m = 60_000L
+        val f = Fake(t0, 80.0).run(30, 0.6, false)
+        f.ts += 300 * m; f.add(false, gap = true)
+        val spans = Analyzer.doze(listOf(DozeMark(t0 + 5 * m, 2), DozeMark(f.ts, 2, true)), f.out, f.ts + 10 * m)
+        assertEquals(24 * m, spans[0].end - spans[0].start); assertEquals(10 * m, spans[1].end - spans[1].start)
     }
 
     @Test fun `watt medi di ogni decina`() {

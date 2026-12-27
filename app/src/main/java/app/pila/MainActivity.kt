@@ -67,7 +67,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        (application as PilaApp).opened()
         MonitorService.start(this)
+    }
+
+    override fun onStop() {
+        (application as PilaApp).closed()
+        super.onStop()
     }
 
     override fun onResume() {

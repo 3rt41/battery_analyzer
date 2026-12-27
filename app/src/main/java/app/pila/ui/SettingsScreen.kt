@@ -106,6 +106,16 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         }
     }
     Panel {
+        Title("Quanto consuma Pila")
+        val k = s.cost
+        Gap(4.dp)
+        Fact(
+            "Processore in background", k?.share?.let { "${Fmt.dec2(it * 100)}%" } ?: "in misura",
+            k?.takeIf { it.share != null }?.let { "${Fmt.dec(it.cpuMs / 1000.0)} secondi di lavoro in ${Fmt.duration(it.ms)}" },
+        )
+        Text("Mentre la guardi pesa soprattutto lo schermo acceso, come per ogni app.", style = Pila.small, color = c.muted)
+    }
+    Panel {
         Title("Dati", "Pila conserva 45 giorni di letture, solo su questo telefono. Non ha accesso a Internet.")
         var ask by remember { mutableStateOf(false) }
         val ctx = LocalContext.current

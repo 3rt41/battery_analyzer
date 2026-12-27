@@ -216,8 +216,9 @@ fun DrainScreen(s: UiState, a: Actions) {
             IconLine(causeIcon(f), c.high, f.title, f.detail, Modifier.padding(top = 16.dp))
         }
     }
+    Doze(r, s.dozeSince)
     Panel {
-        Title("App a schermo", if (s.access.usage) "Quanta batteria consumano per ogni ora d'uso" else null)
+        Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
         when {
             !s.access.usage -> {
                 Text("Serve l'accesso ai dati di utilizzo.", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
@@ -242,6 +243,46 @@ fun DrainScreen(s: UiState, a: Actions) {
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         DayBars(s.days)
+    }
+}
+
+/** Quando Android ha messo il telefono a riposo, periodo per periodo. */
+@Composable
+private fun Doze(r: DrainReport, since: Long?) {
+    val c = Pila.colors
+    val asleep = r.stats.awakeOffShare?.let { ((1 - it) * 100).roundToInt() }
+    if (since == null && asleep == null) return
+    Panel {
+        Title("Doze", "Il riposo di Android, a telefono fermo e schermo spento")
+        Gap(6.dp)
+        val total = r.rests.sumOf { it.ms }
+        if (total > 0) Fact(
+            "In doze", Fmt.duration(total),
+            if (r.stats.offMs > 0) "${(total * 100.0 / r.stats.offMs).roundToInt().coerceAtMost(100)}% del tempo a schermo spento" else null,
+        )
+        if (asleep != null) Fact("Processore addormentato", "$asleep%", "Del tempo a schermo spento, doze o no")
+        r.rests.take(4).forEach { x ->
+            val kind = when {
+                x.lightMs < 60_000 -> "Profondo"
+                x.deepMs < 60_000 -> "Leggero"
+                else -> "Profondo ${Fmt.duration(x.deepMs)}, leggero ${Fmt.duration(x.lightMs)}"
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Dot(c.off)
+                Column(Modifier.weight(1f)) {
+                    Text("${Fmt.dayTime(x.start)} - ${Fmt.time(x.end)}", style = Pila.body, color = c.ink)
+                    Text("$kind. Batteria -${Fmt.dec(x.pct)}%", style = Pila.small, color = c.muted)
+                }
+                Text(Fmt.duration(x.ms), style = Pila.strong, color = c.ink)
+            }
+        }
+        val note = when {
+            since == null -> "I periodi compaiono qui da quando Pila comincia a registrarli."
+            since > r.stats.from + 60_000 -> "Periodi registrati da ${Fmt.dayTime(since).lowercase()}."
+            r.rests.isEmpty() -> "Nessun periodo di doze: scatta da solo quando il telefono resta fermo, a schermo spento e non in carica."
+            else -> null
+        }
+        if (note != null) Text(note, Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted)
     }
 }
 

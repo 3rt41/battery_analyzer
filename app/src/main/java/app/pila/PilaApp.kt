@@ -1,18 +1,47 @@
 package app.pila
 
 import android.app.Application
+import android.os.Process
+import android.os.SystemClock
 import app.pila.core.Analyzer
 import app.pila.core.Health
+import app.pila.core.OwnCost
 import app.pila.data.BatteryReader
 import app.pila.data.Prefs
 import app.pila.data.Store
 import app.pila.data.UsageReader
+import kotlin.math.max
 
 class PilaApp : Application() {
     val prefs by lazy { Prefs(this) }
     val store by lazy { Store(this, prefs, battery::scale) }
     val battery by lazy { BatteryReader(this, prefs) }
     val usage by lazy { UsageReader(this) }
+
+    // Processore usato con l'app aperta: il resto è il costo del monitoraggio.
+    private var uiCpu = 0L
+    private var uiMs = 0L
+    private var openCpu = -1L
+    private var openAt = 0L
+
+    @Synchronized
+    fun opened() { openCpu = Process.getElapsedCpuTime(); openAt = SystemClock.elapsedRealtime() }
+
+    @Synchronized
+    fun closed() {
+        if (openCpu < 0) return
+        uiCpu += Process.getElapsedCpuTime() - openCpu; uiMs += SystemClock.elapsedRealtime() - openAt
+        openCpu = -1
+    }
+
+    /** Costo in background da quando il processo è partito, fino all'ultima apertura. */
+    @Synchronized
+    fun ownCost(): OwnCost {
+        val open = openCpu >= 0
+        val cpu = if (open) openCpu else Process.getElapsedCpuTime()
+        val at = if (open) openAt else SystemClock.elapsedRealtime()
+        return OwnCost(max(0, cpu - uiCpu), max(0, at - Process.getStartElapsedRealtime() - uiMs))
+    }
 
     fun health(): Health {
         val f = battery.facts()

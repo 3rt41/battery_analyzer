@@ -150,3 +150,18 @@ data class ChargeLog(val session: ChargeSession, val steps: List<ChargeStep>, va
     /** Fino al livello raggiunto: il tempo passato attaccato al 100% non conta. */
     val total get() = ChargeStep(steps.first().from, steps.last().to, steps.sumOf { it.ms })
 }
+
+/** Android ha cambiato stato di doze: [mode] 0 = sveglio, 1 = leggero, 2 = profondo. [start] se è Pila a essere appena ripartita. */
+data class DozeMark(val ts: Long, val mode: Int, val start: Boolean = false)
+
+data class DozeSpan(val start: Long, val end: Long, val deep: Boolean)
+
+/** Un riposo del telefono: più tratti di doze separati solo dalle brevi pause di manutenzione di Android. */
+data class Rest(val start: Long, val end: Long, val deepMs: Long, val lightMs: Long, val pct: Double) {
+    val ms get() = deepMs + lightMs
+}
+
+/** Tempo di processore usato da Pila in [ms] trascorsi in background. */
+data class OwnCost(val cpuMs: Long, val ms: Long) {
+    val share get() = if (ms < 10 * 60_000) null else cpuMs.toDouble() / ms
+}
