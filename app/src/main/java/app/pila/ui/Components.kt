@@ -41,7 +41,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -286,12 +285,13 @@ fun DayBars(days: List<DayScreen>) {
                 )
             }, c.on.copy(alpha = if (sel == null || sel == i) 1f else .4f))
             val today = i == days.lastIndex
+            if (d.ms >= 60_000) {
+                val m = d.ms / 60_000
+                val v = measurer.measure(if (m < 60) "${m}m" else "${m / 60}h ${"%02d".format(m % 60)}", if (today || sel == i) strong else axis)
+                drawText(v, topLeft = Offset(cx - v.size.width / 2, top + h - bh - v.size.height - 2.dp.toPx()))
+            }
             val l = measurer.measure(if (today) "oggi" else Fmt.day(d.dayStart), if (today || sel == i) strong else axis)
             drawText(l, topLeft = Offset(cx - l.size.width / 2, size.height - l.size.height))
-        }
-        if (avg != null) {
-            val y = top + h - (avg / DrainStats.HOUR / max * h).toFloat()
-            drawLine(c.muted, Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
         }
     }
 }

@@ -438,6 +438,21 @@ class AnalyzerTest {
         assertEquals(listOf(h, 2 * h), d.map { it.ms })
     }
 
+    @Test fun `lo schermo si conta una volta sola e vale il conto di Android`() {
+        val m = 60_000L
+        // noi abbiamo perso uno spegnimento: Android dice 10 minuti, noi 60
+        val own = listOf(t0..t0 + 5 * m, t0 + 60 * m..t0 + 120 * m)
+        val sys = listOf(t0 + 60 * m..t0 + 70 * m, t0 + 100 * m..t0 + 101 * m)
+        fun sum(l: List<LongRange>) = l.sumOf { it.last - it.first } / m
+        assertEquals(16, sum(Analyzer.screen(own, sys, t0 + 30 * m)))
+        assertEquals(65, sum(Analyzer.screen(own, emptyList(), null)))
+        // spento di colpo tra 80 e 100: lì valgono le nostre letture
+        assertEquals(5 + 10 + 1 + 20, sum(Analyzer.screen(own, sys, t0 + 30 * m, listOf(t0 + 80 * m..t0 + 100 * m))))
+        // a cavallo dell'inizio: niente buchi e niente doppioni
+        assertEquals(20, sum(Analyzer.screen(listOf(t0..t0 + 20 * m), listOf(t0 + 10 * m..t0 + 20 * m), t0 + 10 * m)))
+        assertEquals(10, sum(Analyzer.screen(emptyList(), listOf(t0..t0 + 20 * m), t0 + 10 * m)))
+    }
+
     @Test fun `legge i conti di Android`() {
         val r = BatteryStatsParser.parse(
             sequenceOf("9,0,i,vers,36,1,A,B", "9,10123,l,pwi,uid,45.6,0,10.1,2.2", "9,10123,l,awl,600000,300000", "9,0,l,pwi,scrn,200,0,0,0", "9,1000,l,pwi,uid,12,1,0,0", "9,10123,h,x", "rotta"),

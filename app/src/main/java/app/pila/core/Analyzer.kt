@@ -498,13 +498,26 @@ object Analyzer {
         }.sortedWith(compareByDescending<BackgroundUse> { it.weighs }.thenByDescending { if (it.weighs) it.rate!! - it.restRate!! else 0.0 }.thenByDescending { it.bytes })
     }
 
+    /**
+     * I tratti a schermo acceso, ognuno contato una volta sola: da [from] in poi quelli di Android, che segna l'istante esatto
+     * di ogni accensione e spegnimento; prima, e nei tratti [unsure], le nostre letture.
+     */
+    fun screen(own: List<LongRange>, system: List<LongRange>, from: Long?, unsure: List<LongRange> = emptyList()): List<LongRange> {
+        if (from == null) return own
+        fun cut(l: List<LongRange>, a: Long, b: Long) = l.filter { it.first < b && it.last > a }.map { max(it.first, a)..min(it.last, b) }
+        return cut(own, Long.MIN_VALUE, from) + unsure.flatMap { cut(own, max(it.first, from), it.last) } + cut(system, from, Long.MAX_VALUE)
+    }
+
+    /** L'inizio del giorno di [now], o di [back] giorni prima. */
+    fun midnight(now: Long, back: Int = 0, tz: TimeZone = TimeZone.getDefault()): Long = Calendar.getInstance(tz).apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_YEAR, -back)
+    }.timeInMillis
+
     /** Tempo a schermo acceso per giorno, spezzato a mezzanotte. */
     fun screenByDay(spans: List<LongRange>, now: Long, days: Int, tz: TimeZone = TimeZone.getDefault()): List<DayScreen> {
-        val c = Calendar.getInstance(tz).apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            add(Calendar.DAY_OF_YEAR, 1 - days)
-        }
+        val c = Calendar.getInstance(tz).apply { timeInMillis = midnight(now, days - 1, tz) }
         return List(days) {
             val a = c.timeInMillis
             c.add(Calendar.DAY_OF_YEAR, 1)

@@ -145,6 +145,9 @@ class ScreenshotTest {
     @Test fun oraChiaro() = shot("1-ora-chiaro", state(false, false), Tab.NOW, dark = false)
     @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
     @Test fun consumi() = shot("2-consumi", state(true, false), Tab.DRAIN)
+
+    @Test @Config(qualifiers = "it-w400dp-h2600dp-xhdpi")
+    fun oreDiSchermo() = shot("2-consumi-schermo", state(true, false), Tab.DRAIN)
     /** Più scariche nello stesso periodo: niente percentuali oltre il 100. */
     @Test fun consumiGiorno() {
         val s = state(true, false); val r = s.selected!!

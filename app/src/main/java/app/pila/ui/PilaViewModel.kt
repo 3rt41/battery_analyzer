@@ -212,10 +212,16 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             Period.WEEK -> report(now - 7 * DAY, now)
         }
         val usual = Analyzer.drain(Analyzer.slice(all, now - 7 * DAY), full)
-        // Lo storico di sistema copre anche i giorni prima dell'installazione, il nostro i vuoti del sistema.
-        val own = Analyzer.screenByDay(Analyzer.screenSpans(all), now, 7)
-        val sys = if (usage) Analyzer.screenByDay(week.get()?.screen.orEmpty(), now, 7) else own
-        val days = own.zip(sys) { a, b -> if (a.ms >= b.ms) a else b }
+        // I giorni passati non cambiano più e bastano quelli già letti; ieri e oggi si rileggono ogni volta.
+        val recent = Analyzer.midnight(now, 1)
+        val fresh = if (usage) pila.usage.timeline(recent, now) else null
+        val past = if (usage) week.get() else null
+        val own = Analyzer.screenSpans(all).toMutableList()
+        // Chi sta guardando ha lo schermo acceso anche dopo l'ultima lettura.
+        all.lastOrNull()?.let { if (it.screenOn && now - it.ts in 1..3 * 60_000) own += it.ts..now }
+        val older = Analyzer.screen(own, past?.screen.orEmpty(), past?.screenFrom, past?.unsure.orEmpty())
+        val spans = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
+        val days = Analyzer.screenByDay(spans, now, 7)
         val day = Analyzer.slice(all, now - DAY)
         val doze = Analyzer.doze(pila.store.doze(), all, now)
         val rests = Analyzer.rests(doze, all, now - DAY, now, full)

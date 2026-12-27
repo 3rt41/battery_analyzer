@@ -21,6 +21,10 @@ data class UsageTimeline(
     val screen: List<LongRange>,
     /** Quando ogni app aveva un servizio attivo in primo piano. */
     val service: Map<String, List<LongRange>>,
+    /** Da quando lo schermo è noto: Android dimentica gli eventi più vecchi di qualche giorno. */
+    val screenFrom: Long? = null,
+    /** Tratti in cui il telefono si è spento di colpo: Android non sa quando lo schermo ha smesso di essere acceso. */
+    val unsure: List<LongRange> = emptyList(),
 ) {
     /** @param always app sempre attive: il loro tempo in background non si toglie */
     fun busy(pkgs: Set<String>, always: Set<String>) =
@@ -60,6 +64,8 @@ class UsageReader(private val ctx: Context) {
         var cls: String? = null
         var since = 0L
         var lit = 0L
+        var known: Long? = null
+        val unsure = ArrayList<LongRange>()
 
         fun close(at: Long) {
             pkg?.let { if (at > since) fg += Span(it, since, at) }
@@ -86,8 +92,8 @@ class UsageReader(private val ctx: Context) {
                     close(t); pkg = e.packageName; cls = e.className; since = t
                 }
                 ACTIVITY_PAUSED -> if (e.packageName == pkg && e.className == cls) close(t)
-                SCREEN_ON -> lit = t
-                SCREEN_OFF -> { close(t); dark(t) }
+                SCREEN_ON -> { known = known ?: t; if (lit > 0) unsure += lit..t; lit = t }
+                SCREEN_OFF -> { known = known ?: t; close(t); dark(t) }
                 SHUTDOWN -> { close(t); dark(t); started.keys.toList().forEach { stopped(it, t) }; running.clear() }
                 SERVICE_START -> {
                     running.getOrPut(e.packageName) { HashSet() } += e.className ?: ""
@@ -106,7 +112,7 @@ class UsageReader(private val ctx: Context) {
         dark(to)
         started.keys.toList().forEach { stopped(it, to) }
         service.remove(ctx.packageName)
-        return UsageTimeline(fg, screen, service)
+        return UsageTimeline(fg, screen, service, known, unsure)
     }
 
     /** Indizi sul background: servizi attivi e traffico di rete, le due attività che impediscono il riposo. */

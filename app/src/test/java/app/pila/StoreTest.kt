@@ -80,4 +80,20 @@ class StoreTest {
         p.cells = CellLayout.SERIES
         assertEquals(CellLayout.SERIES, p.cells); assertEquals(0, p.currentFactor); assertEquals(0, p.counterFactor)
     }
+
+    @Test fun `ore di schermo dagli eventi di Android`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val usm = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowUsageStatsManager>(ctx.getSystemService(android.app.usage.UsageStatsManager::class.java))
+        val t = 1_750_000_000_000L
+        fun event(sec: Int, type: Int) = usm.addEvent(
+            org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(t + sec * 1000L).setEventType(type).setPackage("a").setClass("b").build(),
+        )
+        // acceso 11 s e spento; riavvio, dove Android segna l'avvio dopo l'accensione dello schermo
+        event(0, 15); event(11, 26); event(100, 15); event(112, 27); event(480, 16)
+        // acceso, si spegne di colpo dopo l'ultima app aperta, poi riparte ed è ancora acceso
+        event(600, 15); event(630, 1); event(900, 15); event(912, 27)
+        val x = app.pila.data.UsageReader(ctx).timeline(t - 1000, t + 1_000_000)
+        assertEquals(listOf(11L, 380L, 100L), x.screen.map { (it.last - it.first) / 1000 })
+        assertEquals(t, x.screenFrom); assertEquals(listOf(t + 600_000..t + 900_000), x.unsure)
+    }
 }
