@@ -464,6 +464,15 @@ class AnalyzerTest {
         assertEquals(emptyList<Intake>(), Analyzer.intake(bad))
     }
 
+    @Test fun `il conto riparte da quando si stacca il cavo`() {
+        // in auto col cavo: 72 minuti accesi senza caricare. Poi 2h07 accesi e 2h50 spenti
+        val f = Fake(t0, 90.0).run(200, 8.0, true).run(72, 1.0, true, plugged = 2)
+        val off = f.ts
+        val u = Analyzer.unplugged(f.run(60, 20.0, true).run(170, 2.0, false).run(67, 20.0, true).add(true).out, 3076.0)!!
+        assertEquals(off, u.from); assertEquals(127.0, u.onMs / 60_000.0, 1.0); assertEquals(170.0, u.offMs / 60_000.0, 1.0)
+        assertNull(Analyzer.unplugged(f.run(5, 1.0, true, plugged = 2).add(true, plugged = 2).out, 3076.0))
+    }
+
     @Test fun `schermo acceso senza nessuna app`() {
         val m = 60_000L
         val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)

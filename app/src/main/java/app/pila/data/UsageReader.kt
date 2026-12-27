@@ -60,8 +60,8 @@ class UsageReader(private val ctx: Context) {
         val service = HashMap<String, ArrayList<LongRange>>()
         val running = HashMap<String, HashSet<String>>()
         val started = HashMap<String, Long>()
-        val open = ArrayList<Pair<String, String?>>()
         var pkg: String? = null
+        var cls: String? = null
         var since = 0L
         var lit = 0L
         var known: Long? = null
@@ -89,18 +89,14 @@ class UsageReader(private val ctx: Context) {
             val t = e.timeStamp
             when (e.eventType) {
                 ACTIVITY_RESUMED -> {
-                    close(t); open.remove(e.packageName to e.className); open += e.packageName to e.className
-                    pkg = e.packageName; since = t
+                    close(t); pkg = e.packageName; cls = e.className; since = t
                 }
-                ACTIVITY_PAUSED -> {
-                    val top = open.lastOrNull() == e.packageName to e.className
-                    open.remove(e.packageName to e.className)
-                    // Con due finestre insieme, chiusa una resta davanti l'altra.
-                    if (top) { close(t); pkg = open.lastOrNull()?.first; since = t }
-                }
+                // Chiusa l'ultima aperta non si torna a quella di prima: Android non sempre avvisa quando finisce, e un'app
+                // rimasta in sospeso si prenderebbe ore di schermo che nessuno ha guardato.
+                ACTIVITY_PAUSED -> if (e.packageName == pkg && e.className == cls) close(t)
                 SCREEN_ON -> { known = known ?: t; if (lit > 0) unsure += lit..t; lit = t }
-                SCREEN_OFF -> { known = known ?: t; close(t); open.clear(); dark(t) }
-                SHUTDOWN -> { close(t); open.clear(); dark(t); started.keys.toList().forEach { stopped(it, t) }; running.clear() }
+                SCREEN_OFF -> { known = known ?: t; close(t); dark(t) }
+                SHUTDOWN -> { close(t); dark(t); started.keys.toList().forEach { stopped(it, t) }; running.clear() }
                 SERVICE_START -> {
                     running.getOrPut(e.packageName) { HashSet() } += e.className ?: ""
                     started.getOrPut(e.packageName) { t }

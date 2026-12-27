@@ -565,6 +565,13 @@ object Analyzer {
         }
     }
 
+    /** Tempo a schermo acceso e spento da quando è stato staccato il cavo, anche se non aveva caricato niente. Null alla spina. */
+    fun unplugged(s: List<Sample>, fullMah: Double?): DrainStats? {
+        if (s.isEmpty() || !s.last().onBattery) return null
+        val i = s.indexOfLast { !it.onBattery }
+        return if (i < 0) null else drain(s.subList(i + 1, s.size), fullMah)
+    }
+
     /** L'inizio del giorno di [now], o di [back] giorni prima. */
     fun midnight(now: Long, back: Int = 0, tz: TimeZone = TimeZone.getDefault()): Long = Calendar.getInstance(tz).apply {
         timeInMillis = now

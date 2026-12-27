@@ -82,7 +82,7 @@ class ScreenshotTest {
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
             Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
-        ).copy(intake = listOf(312.0 to 27.0, 305.0 to 26.0, 309.0 to 20.0, 301.0 to 13.0, 306.0 to 12.0, 311.0 to 7.0, 318.0 to 4.0).mapIndexed { i, x -> Intake(30 + i * 10, 40 + i * 10, x.first, x.second, 1) }, names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
+        ).copy(unplugged = d, intake = listOf(312.0 to 27.0, 305.0 to 26.0, 309.0 to 20.0, 301.0 to 13.0, 306.0 to 12.0, 311.0 to 7.0, 318.0 to 4.0).mapIndexed { i, x -> Intake(30 + i * 10, 40 + i * 10, x.first, x.second, 1) }, names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
             Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
             Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 14 * h, 210.0, 60 * h, 108.0), Situation(Place.WEAK, 23 * h / 4, 125.0, 16 * h, 100.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
         ), check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
