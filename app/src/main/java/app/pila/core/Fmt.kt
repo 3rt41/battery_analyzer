@@ -14,11 +14,13 @@ object Fmt {
 
     fun watts(v: Double): String = if (v >= 100) int(v) else dec(v)
 
-    /** Al secondo: "8 s", "3 min 05 s". */
+    /** Al secondo: "8 s", "3m 05s", "1h 31m 05s". */
     fun exact(ms: Long): String {
-        val s = (ms + 500) / 1000
-        return if (s < 60) "$s s" else if (s < 3600) "${s / 60} min ${"%02d".format(s % 60)} s" else duration(ms)
+        val s = ms / 1000
+        val two = { v: Long -> v.toString().padStart(2, '0') }
+        return if (s < 60) "$s s" else if (s < 3600) "${s / 60}m ${two(s % 60)}s" else "${s / 3600}h ${two(s / 60 % 60)}m ${two(s % 60)}s"
     }
+    fun timeSec(ts: Long): String = SimpleDateFormat("HH:mm:ss", it).format(Date(ts))
 
     fun duration(ms: Long): String {
         val m = (ms / 60_000.0).roundToInt()

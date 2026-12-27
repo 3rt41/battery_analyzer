@@ -54,7 +54,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.pila.core.AppTimes
 import app.pila.core.DayScreen
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
@@ -332,31 +331,37 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     val (top, rest) = d.apps.withIndex().partition { (i, x) -> i < 3 || x.second >= 10 * 60_000 }
     var all by remember(d.dayStart) { mutableStateOf(false) }
     Text("Tocca un'app per vedere gli orari contati", Modifier.padding(bottom = 4.dp), style = Pila.small, color = c.muted)
-    for ((_, x) in top) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first])
+    for ((_, x) in top) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
     if (rest.isNotEmpty()) {
         Expandable(if (rest.size == 1) "Un'altra app" else "Altre ${rest.size} app", rest.sumOf { it.value.second }, all) { all = !all }
         if (all) Column(Modifier.padding(start = 14.dp)) {
-            for ((_, x) in rest) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first])
+            for ((_, x) in rest) AppRow(names[x.first] ?: x.first, x.second, d.times[x.first].orEmpty())
         }
     }
     if (d.noApp >= 60_000) Expandable("Senza app", d.noApp, null) {}
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text("Totale", Modifier.weight(1f), style = Pila.strong, color = c.on)
-        Text(Fmt.duration(d.ms), style = Pila.strong, color = c.on)
+        Text(Fmt.exact(d.ms), style = Pila.strong, color = c.on)
     }
 }
 
+private const val ROWS = 40
+
 /** Un'app e i suoi minuti; aperta, gli orari di cui sono la somma. */
 @Composable
-private fun AppRow(name: String, ms: Long, times: AppTimes?) {
+private fun AppRow(name: String, ms: Long, times: List<LongRange>) {
     val c = Pila.colors
-    var open by remember(name, times?.spans?.firstOrNull()?.first?.first) { mutableStateOf(false) }
-    Expandable(name, ms, if (times == null) null else open) { open = !open }
-    if (!open || times == null) return
-    if (times.visits > 1) Text("Davanti ${times.visits} volte, in media ${Fmt.exact(ms / times.visits)}", Modifier.padding(start = 14.dp, bottom = 4.dp), style = Pila.small, color = c.ink)
-    for ((x, real) in times.spans) Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
-        Text("${Fmt.time(x.first)} - ${Fmt.time(x.last)}", Modifier.weight(1f), style = Pila.small, color = c.muted)
-        Text(Fmt.exact(real), style = Pila.small, color = c.muted)
+    var open by remember(name, times.firstOrNull()?.first) { mutableStateOf(false) }
+    var all by remember(name, times.firstOrNull()?.first) { mutableStateOf(false) }
+    Expandable(name, ms, if (times.isEmpty()) null else open) { open = !open }
+    if (!open || times.isEmpty()) return
+    if (times.size > 1) Text("${times.size} tratti, in media ${Fmt.exact(ms / times.size)}", Modifier.padding(start = 14.dp, bottom = 4.dp), style = Pila.small, color = c.ink)
+    for (x in if (all) times else times.take(ROWS)) Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 2.dp, bottom = 2.dp)) {
+        Text("${Fmt.timeSec(x.first)} - ${Fmt.timeSec(x.last)}", Modifier.weight(1f), style = Pila.small, color = c.muted)
+        Text(Fmt.exact(x.last - x.first), style = Pila.small, color = c.muted)
+    }
+    if (!all && times.size > ROWS) Box(Modifier.padding(start = 14.dp)) {
+        Expandable("Altri ${times.size - ROWS} tratti", times.drop(ROWS).sumOf { it.last - it.first }, false) { all = true }
     }
 }
 
@@ -369,7 +374,7 @@ private fun Expandable(name: String, ms: Long, open: Boolean?, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(name, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(Fmt.duration(ms), style = Pila.strong, color = c.ink)
+        Text(Fmt.exact(ms), style = Pila.strong, color = c.ink)
         Canvas(Modifier.padding(start = 12.dp).size(10.dp, 6.dp)) {
             if (open == null) return@Canvas
             val (a, b) = if (open) size.height to 0f else 0f to size.height

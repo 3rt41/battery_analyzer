@@ -507,7 +507,7 @@ class AnalyzerTest {
         val apps = listOf(Span("x", a - 10 * m, a + 20 * m), Span("y", a + 65 * m, a + 90 * m), Span("x", a + 90 * m, a + 130 * m))
         val d = Analyzer.screenByDay(lit, a + 200 * m, 1, apps = apps).single().byApp()
         assertEquals(listOf("x" to 30 * m, "y" to 25 * m), d.apps); assertEquals(55 * m, d.ms)
-        assertEquals(listOf(a..a + 20 * m, a + 90 * m..a + 100 * m), d.times["x"]!!.spans.map { it.first }); assertEquals(0L, d.noApp)
+        assertEquals(listOf(a..a + 20 * m, a + 90 * m..a + 100 * m), d.times["x"]); assertEquals(0L, d.noApp)
     }
 
     @Test fun `le aperture di pochi secondi contano solo i loro secondi`() {
@@ -517,8 +517,8 @@ class AnalyzerTest {
         val d = Analyzer.screenByDay(listOf(a..a + 3_420_000), a + 4_000_000, 1, apps = apps).single().byApp()
         assertEquals(listOf("x" to 3_000_000L, "home" to 420_000L), d.apps); assertEquals(3_420_000L, d.ms)
         val home = d.times["home"]!!
-        assertEquals(100, home.visits); assertEquals(420_000L, home.spans.sumOf { it.second }); assertEquals(1, home.spans.size)
-        assertEquals("4 s", app.pila.core.Fmt.exact(420_000L / 100)); assertEquals("3 min 05 s", app.pila.core.Fmt.exact(185_000))
+        assertEquals(100, home.size); assertEquals(420_000L, home.sumOf { it.last - it.first })
+        assertEquals("4 s", app.pila.core.Fmt.exact(4_200)); assertEquals("3m 05s", app.pila.core.Fmt.exact(185_000)); assertEquals("1h 31m 05s", app.pila.core.Fmt.exact(5_465_000))
     }
 
     @Test fun `schermo acceso senza nessuna app`() {

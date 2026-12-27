@@ -122,4 +122,28 @@ class StoreTest {
         Prefs(ctx).appDays = days
         assertEquals(days, Prefs(ctx).appDays)
     }
+
+    /** Il conto di Pila contro uno indipendente che guarda ogni singolo secondo della giornata. */
+    @Test fun `i minuti di ogni app contati secondo per secondo`() {
+        val usm = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowUsageStatsManager>(ctx.getSystemService(android.app.usage.UsageStatsManager::class.java))
+        val t = Analyzer.midnight(1_750_000_000_000L)
+        val rnd = java.util.Random(7)
+        val real = HashMap<String, Long>()
+        var on = false; var top: String? = null
+        fun event(sec: Int, type: Int, p: String) = usm.addEvent(org.robolectric.shadows.ShadowUsageStatsManager.EventBuilder.buildEvent().setTimeStamp(t + sec * 1000L).setEventType(type).setPackage(p).setClass(p).build())
+        for (sec in 0 until 80_000) {
+            val r = rnd.nextInt(1000)
+            if (!on) { if (r < 5) { on = true; event(sec, 15, "android") } }
+            else if (r < 8) { on = false; top?.let { event(sec, 2, it) }; top = null; event(sec, 16, "android") }
+            else if (r < 90) { top?.let { event(sec, 2, it) }; top = "app" + rnd.nextInt(9); event(sec, 1, top!!) }
+            else if (r < 95 && top != null) { event(sec, 2, top!!); top = null }
+            if (on && top != null) real.merge(top!!, 1000L, Long::plus)
+        }
+        val x = app.pila.data.UsageReader(ctx).timeline(t, t + 80_000_000)
+        val d = Analyzer.screenByDay(x.screen, t + 80_000_000, 1, apps = x.foreground).single().byApp()
+        assertEquals(9, real.size); assertEquals(real, d.apps.toMap())
+        assertEquals(real.values.sum(), d.ms)
+        for ((p, ms) in d.apps) assertEquals(p, ms, d.times[p]!!.sumOf { it.last - it.first })
+        println("eventi casuali: ${d.times.values.sumOf { it.size }} tratti, ${d.ms / 1000} s")
+    }
 }

@@ -605,22 +605,18 @@ object Analyzer {
                 if (l != null && x.first - l.last < 60_000) joined[joined.lastIndex] = l.first..max(l.last, x.last) else joined += x
             }
             val used = HashMap<String, Long>()
-            val times = HashMap<String, ArrayList<Pair<LongRange, Long>>>()
-            val visits = HashMap<String, Int>()
+            val times = HashMap<String, ArrayList<LongRange>>()
             for (u in apps) if (u.start < b && u.end > a) {
                 for (x in lit) {
-                    val from = max(x.first, u.start); val to = min(x.last, u.end)
+                    // Al secondo intero: così le righe mostrate sommano esattamente al totale.
+                    val from = max(x.first, u.start) / 1000 * 1000; val to = min(x.last, u.end) / 1000 * 1000
                     if (to <= from) continue
                     used.merge(u.pkg, to - from, Long::plus)
                     val l = times.getOrPut(u.pkg) { ArrayList() }
-                    val p = l.lastOrNull()
-                    // Passare da una schermata all'altra della stessa app non è riaprirla.
-                    if (p == null || from - p.first.last > 1000) visits.merge(u.pkg, 1, Int::plus)
-                    if (p != null && from - p.first.last < 60_000) l[l.lastIndex] = p.first.first..max(p.first.last, to) to p.second + to - from
-                    else l += (from..to) to to - from
+                    if (l.isNotEmpty() && from == l.last().last) l[l.lastIndex] = l.last().first..to else l += from..to
                 }
             }
-            DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second }, times = times.mapValues { (k, l) -> AppTimes(l, visits[k] ?: 0) })
+            DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second }, times = times)
         }
     }
 
