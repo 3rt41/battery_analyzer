@@ -516,13 +516,24 @@ object Analyzer {
     }.timeInMillis
 
     /** Tempo a schermo acceso per giorno, spezzato a mezzanotte. */
-    fun screenByDay(spans: List<LongRange>, now: Long, days: Int, tz: TimeZone = TimeZone.getDefault()): List<DayScreen> {
+    fun screenByDay(spans: List<LongRange>, now: Long, days: Int, tz: TimeZone = TimeZone.getDefault(), apps: List<Span> = emptyList()): List<DayScreen> {
         val c = Calendar.getInstance(tz).apply { timeInMillis = midnight(now, days - 1, tz) }
         return List(days) {
             val a = c.timeInMillis
             c.add(Calendar.DAY_OF_YEAR, 1)
             val b = c.timeInMillis
-            DayScreen(a, spans.sumOf { max(0L, min(it.last, b) - max(it.first, a)) })
+            val lit = spans.filter { it.first < b && it.last > a }.map { max(it.first, a)..min(it.last, b) }.sortedBy { it.first }
+            val joined = ArrayList<LongRange>()
+            for (x in lit) {
+                val l = joined.lastOrNull()
+                if (l != null && x.first - l.last < 60_000) joined[joined.lastIndex] = l.first..max(l.last, x.last) else joined += x
+            }
+            val used = HashMap<String, Long>()
+            for (u in apps) if (u.start < b && u.end > a) {
+                val ms = lit.sumOf { max(0L, min(it.last, u.end) - max(it.first, u.start)) }
+                if (ms > 0) used.merge(u.pkg, ms, Long::plus)
+            }
+            DayScreen(a, lit.sumOf { it.last - it.first }, joined, used.toList().sortedByDescending { it.second })
         }
     }
 

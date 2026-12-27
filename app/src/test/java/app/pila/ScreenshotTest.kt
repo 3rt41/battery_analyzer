@@ -71,13 +71,18 @@ class ScreenshotTest {
         val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg)
         val rests = listOf(Rest(now - 19 * h, now - 14 * h, 4 * h + 12 * 60_000, 31 * 60_000, 2.6))
         val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
+            .map { x ->
+                val m = 60_000L; val a = x.dayStart
+                val sp = listOf(7 * h + 10 * m..7 * h + 45 * m, 8 * h + 30 * m..8 * h + 42 * m, 13 * h..13 * h + 50 * m, 13 * h + 58 * m..14 * h + 20 * m).map { a + it.first..a + it.last }
+                x.copy(spans = sp, apps = listOf("a" to x.ms * 4 / 10, "b" to x.ms / 4, "c" to x.ms / 10, "d" to x.ms / 12, "e" to x.ms / 20))
+            }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
             Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
             Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
-        ).copy(situations = listOf(
+        ).copy(names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
             Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
             Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 14 * h, 210.0, 60 * h, 108.0), Situation(Place.WEAK, 23 * h / 4, 125.0, 16 * h, 100.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
         ), check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))

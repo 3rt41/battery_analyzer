@@ -438,6 +438,17 @@ class AnalyzerTest {
         assertEquals(listOf(h, 2 * h), d.map { it.ms })
     }
 
+    @Test fun `quando e in quali app e stato acceso lo schermo`() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val a = t0 / 86_400_000 * 86_400_000; val m = 60_000L
+        // acceso 60 minuti con un'interruzione di mezzo minuto, poi altri 10; l'app resta "davanti" anche a schermo spento
+        val lit = listOf(a + h..a + h + 30 * m, a + h + 30 * m + 30_000..a + 2 * h, a + 5 * h..a + 5 * h + 10 * m)
+        val d = Analyzer.screenByDay(lit, a + 9 * h, 1, utc, listOf(Span("x", a + h, a + h + 20 * m), Span("y", a + h + 20 * m, a + 5 * h + 5 * m))).single()
+        assertEquals(listOf(a + h..a + 2 * h, a + 5 * h..a + 5 * h + 10 * m), d.spans)
+        assertEquals(listOf("y" to 44 * m + 30_000, "x" to 20 * m), d.apps)
+        assertEquals(5 * m, d.noApp); assertEquals(69 * m + 30_000, d.ms)
+    }
+
     @Test fun `lo schermo si conta una volta sola e vale il conto di Android`() {
         val m = 60_000L
         // noi abbiamo perso uno spegnimento: Android dice 10 minuti, noi 60

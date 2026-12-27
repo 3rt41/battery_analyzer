@@ -136,7 +136,14 @@ data class Health(
 
 data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: Int, val days: Int)
 
-data class DayScreen(val dayStart: Long, val ms: Long)
+/**
+ * @param spans quando lo schermo era acceso, uniti se la pausa è sotto il minuto
+ * @param apps pacchetto e tempo a schermo, dal più lungo; vuoto se non si sa
+ */
+data class DayScreen(val dayStart: Long, val ms: Long, val spans: List<LongRange> = emptyList(), val apps: List<Pair<String, Long>> = emptyList()) {
+    /** Schermo acceso senza nessuna app davanti: blocco schermo, notifiche. */
+    val noApp get() = maxOf(0L, ms - apps.sumOf { it.second })
+}
 
 /** Tempo per salire dal [from]% al [to]%; [watts] è la potenza media in batteria in quel tratto. */
 data class ChargeStep(val from: Int, val to: Int, val ms: Long, val watts: Double? = null) {

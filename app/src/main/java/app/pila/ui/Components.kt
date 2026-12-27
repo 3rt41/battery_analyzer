@@ -242,7 +242,7 @@ private fun DrawScope.line(pts: List<Point>, x: (Long) -> Float, y: (Double) -> 
 }
 
 @Composable
-fun DayBars(days: List<DayScreen>) {
+fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
     val c = Pila.colors
     var sel by remember { mutableStateOf<Int?>(null) }
     val measurer = rememberTextMeasurer()
@@ -293,6 +293,39 @@ fun DayBars(days: List<DayScreen>) {
             val l = measurer.measure(if (today) "oggi" else Fmt.day(d.dayStart), if (today || sel == i) strong else axis)
             drawText(l, topLeft = Offset(cx - l.size.width / 2, size.height - l.size.height))
         }
+    }
+    DayDetail(shown ?: days.last(), names)
+}
+
+/** A che ora e in quali app è stato acceso lo schermo quel giorno. */
+@Composable
+private fun DayDetail(d: DayScreen, names: Map<String, String>) {
+    val c = Pila.colors
+    if (d.spans.isEmpty()) return
+    val longest = d.spans.maxBy { it.last - it.first }
+    Text("Quando", Modifier.padding(top = 20.dp, bottom = 10.dp), style = Pila.strong, color = c.ink)
+    Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(c.raised)) {
+        for (x in d.spans) {
+            val a = size.width * ((x.first - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
+            val b = size.width * ((x.last - d.dayStart) / 86_400_000f).coerceIn(0f, 1f)
+            drawRect(c.on, Offset(a, 0f), Size(max(1.dp.toPx(), b - a), size.height))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        for (h in listOf("0:00", "6:00", "12:00", "18:00", "24:00")) Text(h, style = Pila.tiny, color = c.muted)
+    }
+    Text(
+        "Il tratto più lungo: ${Fmt.time(longest.first)} - ${Fmt.time(longest.last)}, ${Fmt.duration(longest.last - longest.first)}",
+        Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
+    )
+    if (d.apps.isEmpty()) return
+    Text("Dove", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
+    val top = d.apps.take(4)
+    val rows = top.map { (names[it.first] ?: it.first) to it.second } +
+        listOf("Altre app" to d.apps.drop(4).sumOf { it.second }, "Nessuna app aperta" to d.noApp).filter { it.second >= 60_000 }
+    for ((name, ms) in rows) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(name, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(Fmt.duration(ms), style = Pila.strong, color = c.ink)
     }
 }
 

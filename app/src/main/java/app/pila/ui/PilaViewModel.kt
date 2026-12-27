@@ -15,6 +15,7 @@ import app.pila.core.ChargeLog
 import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
+import app.pila.core.Fmt
 import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
@@ -91,6 +92,8 @@ data class UiState(
     val sinceFull: Curve? = null,
     /** Consumo medio per rete e segnale, su tutto lo storico. */
     val situations: List<Situation> = emptyList(),
+    /** Il nome delle app in [days]. */
+    val names: Map<String, String> = emptyMap(),
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -123,6 +126,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val check = pila.battery.designMah()?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) }
         val cost = pila.ownCost()
         pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check) +
+            screens(all, System.currentTimeMillis(), pila.usage.granted()).second +
             "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.size} letture, ${pila.store.doze().size} passaggi di doze\n"
     }
 
@@ -169,6 +173,31 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     private val official = Slow { pila.usage.precise() }
     private val week = Slow { System.currentTimeMillis().let { pila.usage.timeline(it - 7 * DAY, it) } }
 
+    /** Le ore di schermo degli ultimi 7 giorni, e quelle di oggi secondo Android e secondo noi. */
+    private fun screens(all: List<Sample>, now: Long, usage: Boolean): Pair<List<DayScreen>, String> {
+        // I giorni passati non cambiano più e bastano quelli già letti; ieri e oggi si rileggono ogni volta.
+        val recent = Analyzer.midnight(now, 1)
+        val fresh = if (usage) pila.usage.timeline(recent, now) else null
+        val past = if (usage) week.get() else null
+        val own = Analyzer.screenSpans(all).toMutableList()
+        // Chi sta guardando ha lo schermo acceso anche dopo l'ultima lettura.
+        all.lastOrNull()?.let { if (it.screenOn && now - it.ts in 1..3 * 60_000) own += it.ts..now }
+        val older = Analyzer.screen(own, past?.screen.orEmpty(), past?.screenFrom, past?.unsure.orEmpty())
+        val spans = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
+        val apps = past?.foreground.orEmpty().filter { it.start < recent }.map { it.copy(end = minOf(it.end, recent)) } + fresh?.foreground.orEmpty()
+        val days = Analyzer.screenByDay(spans, now, 7, apps = apps)
+        fun today(l: List<LongRange>) = Analyzer.screenByDay(l, now, 1).single().let { "${it.ms / 60_000} min in ${it.spans.size} tratti" }
+        val t = days.last()
+        val note = buildString {
+            appendLine("Schermo oggi: in uso ${t.ms / 60_000} min, senza app ${t.noApp / 60_000}; Pila ${today(own)}; Android ${today(fresh?.screen.orEmpty())}, noto da ${fresh?.screenFrom?.let(Fmt::dayTime)}, settimana da ${past?.screenFrom?.let(Fmt::dayTime)}, incerti ${fresh?.unsure?.size}")
+            appendLine("Tratti più lunghi: " + t.spans.sortedByDescending { it.last - it.first }.take(10).sortedBy { it.first }.joinToString { x ->
+                val used = apps.sumOf { a -> maxOf(0L, minOf(a.end, x.last) - maxOf(a.start, x.first)) }
+                "${Fmt.time(x.first)}-${Fmt.time(x.last)} (app ${used / 60_000})"
+            })
+        }
+        return days to note
+    }
+
     private fun analyze(p: Period) {
         val now = System.currentTimeMillis()
         val all = pila.store.samples()
@@ -212,16 +241,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             Period.WEEK -> report(now - 7 * DAY, now)
         }
         val usual = Analyzer.drain(Analyzer.slice(all, now - 7 * DAY), full)
-        // I giorni passati non cambiano più e bastano quelli già letti; ieri e oggi si rileggono ogni volta.
-        val recent = Analyzer.midnight(now, 1)
-        val fresh = if (usage) pila.usage.timeline(recent, now) else null
-        val past = if (usage) week.get() else null
-        val own = Analyzer.screenSpans(all).toMutableList()
-        // Chi sta guardando ha lo schermo acceso anche dopo l'ultima lettura.
-        all.lastOrNull()?.let { if (it.screenOn && now - it.ts in 1..3 * 60_000) own += it.ts..now }
-        val older = Analyzer.screen(own, past?.screen.orEmpty(), past?.screenFrom, past?.unsure.orEmpty())
-        val spans = Analyzer.screen(older, fresh?.screen.orEmpty(), fresh?.screenFrom, fresh?.unsure.orEmpty())
-        val days = Analyzer.screenByDay(spans, now, 7)
+        val days = screens(all, now, usage).first
         val day = Analyzer.slice(all, now - DAY)
         val doze = Analyzer.doze(pila.store.doze(), all, now)
         val rests = Analyzer.rests(doze, all, now - DAY, now, full)
@@ -248,7 +268,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
-                days = days, health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
+                days = days, names = days.flatMap { d -> d.apps.take(4) }.map { x -> x.first }.distinct().associateWith(pila.usage::label), health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
                 habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full),
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )

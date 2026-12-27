@@ -288,7 +288,7 @@ fun DrainScreen(s: UiState, a: Actions) {
     if (r.background.isNotEmpty()) Background(r, s.normal.map { it.pkg }, a)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
-        DayBars(s.days)
+        DayBars(s.days, s.names)
     }
 }
 
