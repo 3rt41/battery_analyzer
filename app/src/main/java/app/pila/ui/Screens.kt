@@ -106,9 +106,9 @@ fun NowScreen(s: UiState, a: Actions) {
         ScreenSplit(r.stats)
     }
     if (s.timeline.size > 1) Panel {
-        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima carica" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests), s.half?.let { "12 ore" to it })
+        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
         var pick by rememberSaveable { mutableStateOf<String?>(null) }
-        val (name, f) = ranges.firstOrNull { it.first == pick } ?: ranges.first()
+        val (name, f) = ranges.firstOrNull { it.first == pick } ?: if (s.sinceFull != null) ranges.first() else ranges.last()
         Title(if (f === s.sinceFull) "Dal ${f.level}%, ${Fmt.dayTime(f.from).lowercase()}" else "Ultime $name")
         if (ranges.size > 1) Row(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ranges.forEach { (l, _) -> Pill(l, l == name, { pick = l }) }

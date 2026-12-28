@@ -138,7 +138,7 @@ class ScreenshotTest {
             rule.onNodeWithText("Ultime $k").assertExists()
         }
         save("1-ora-12")
-        rule.onNodeWithText("Ultima carica").performClick()
+        rule.onNodeWithText("Ultima ricarica").performClick()
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithContentDescription("Livello della batteria", substring = true).performTouchInput { click(Offset(width * .22f, height * .5f)) }
         rule.mainClock.advanceTimeBy(500)

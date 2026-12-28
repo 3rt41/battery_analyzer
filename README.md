@@ -4,7 +4,7 @@ App Android che dice come sta la batteria, se si scarica troppo in fretta e perc
 
 ![Schermate, con dati di esempio](docs/schermate.png)
 
-- **Ora**: livello, autonomia stimata, watt, tempo e percentuale usati a schermo acceso e spento. La curva, dall'ultima carica ad almeno il 95% o delle ultime 24 o 12 ore, è colorata per schermo acceso, spento, doze e ricarica: toccando un tratto si legge quanto è costato.
+- **Ora**: livello, autonomia stimata, watt, tempo e percentuale usati a schermo acceso e spento. La curva, dall'ultima carica ad almeno il 95% o delle ultime 12 o 24 ore, è colorata per schermo acceso, spento, doze e ricarica: toccando un tratto si legge quanto è costato.
 - **Consumi**: ritmo in %/ora, col giudizio solo sui 7 giorni; consumo medio all'ora per rete e segnale, app che pesano di più, app da considerare normali, ore di schermo degli ultimi 7 giorni.
 - **Ricarica**: watt e percentuale in tempo reale, potenza dell'ultima ricarica col picco, tempi per fascia, storico.
 - **Impostazioni**: stato della batteria in percentuale e capacità effettiva, avvisi, celle, permessi.
