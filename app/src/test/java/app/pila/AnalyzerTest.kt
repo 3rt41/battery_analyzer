@@ -216,8 +216,29 @@ class AnalyzerTest {
         assertEquals(67.70, LiveLevel(67, 67.10, 1.2, t0).after(67.42, t0 + 30_000), 1e-9)
         val f = Fake(t0, 40.4).run(3, 72.0, false, plugged = 1)
         assertEquals(42, LiveLevel.of(f.out, 4700.0)!!.level)
-        assertEquals(null, LiveLevel.of(Fake(t0, 50.0).run(5, 5.0, true).out, 4700.0))
-        assertEquals(null, LiveLevel.of(Fake(t0, 100.0).run(5, 5.0, true, plugged = 1).out, 4700.0))
+        assertEquals(100.0, LiveLevel.of(Fake(t0, 100.0).run(5, 5.0, true, plugged = 1).out, 4700.0)!!.at(t0 + 9_000_000), 1e-9)
+    }
+
+    @Test fun `i decimali ci sono anche a batteria`() {
+        // appena staccata dalla carica, poi uso e riposo; con e senza contatore
+        for (counter in listOf(true, false)) {
+            val f = Fake(t0, 40.4).run(20, 18.0, false, plugged = 1)
+            val a = f.out.size
+            f.run(60, 18.0, true).run(60, 1.0, false).run(30, 18.0, true)
+            val s = if (counter) f.out.toList() else f.out.map { it.copy(chargeUah = 0) }
+            var before = 100.0
+            for (n in a until s.size) {
+                val v = LiveLevel.of(s.take(n + 1), 4700.0)!!
+                assertEquals("$counter $n", f.out[n].chargeUah / 47_000.0, v.percent, .4) // una lettura al minuto: lo scatto si vede fino a 0,3 punti dopo
+                assertEquals(s[n].level, v.percent.toInt()); assertTrue(v.percent <= before + .1); before = v.percent
+                assertTrue(v.perMinute < 0); assertTrue(v.after(v.percent, v.at + 5_000) <= v.percent)
+                assertEquals(v.level.toDouble(), v.at(v.at + 36_000_000), 1e-9)
+            }
+        }
+        // attaccata all'auto ma ferma: resta un numero, e non sale
+        val still = Fake(t0, 62.5).run(60, 0.0, true, plugged = 2, watts = { 0.0 }).out
+        assertEquals(62.5, LiveLevel.of(still, 4700.0)!!.percent, .01)
+        assertEquals(1, listOfNotNull(LiveLevel.of(still.take(1).map { it.copy(chargeUah = 0) }, null)).size)
     }
 
     @Test fun `quanto costa ogni periodo della curva`() {

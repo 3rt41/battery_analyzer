@@ -150,23 +150,25 @@ fun NowScreen(s: UiState, a: Actions) {
     }
 }
 
-/** In carica scorre con due decimali; altrimenti è il numero intero del telefono. */
+/** La percentuale con due decimali, che scorre da sola tra una lettura e l'altra. */
 @Composable
-private fun Percent(level: Int, rising: LiveLevel?) {
-    val r = rising?.takeIf { it.level == level }
-    if (r == null) {
-        Text("$level%", style = Pila.hero, color = Color.White)
-        return
-    }
+private fun livePercent(level: Int, live: LiveLevel?): Int {
+    val r = live?.takeIf { it.level == level } ?: LiveLevel(level, level.toDouble(), 0.0, 0)
     val latest by rememberUpdatedState(r)
-    var shown by remember(level) { mutableDoubleStateOf(r.percent) }
-    LaunchedEffect(level) {
+    val down = r.perMinute < 0
+    var shown by remember(level, down) { mutableDoubleStateOf(r.percent) }
+    LaunchedEffect(level, down) {
         while (true) {
             shown = latest.after(shown, System.currentTimeMillis())
             delay(200)
         }
     }
-    val cents = (shown * 100 + 1e-6).toInt()
+    return (shown * 100 + 1e-6).toInt()
+}
+
+@Composable
+private fun Percent(level: Int, live: LiveLevel?) {
+    val cents = livePercent(level, live)
     Text(
         buildAnnotatedString {
             append("${cents / 100}")
@@ -181,8 +183,8 @@ private fun outlook(s: UiState): String {
     val live = s.live!!
     if (s.charging) return when {
         live.level >= 100 -> "Puoi staccare il caricatore"
-        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}" + (s.rising?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
-        s.rising != null -> "+${Fmt.dec2(s.rising.perMinute)}% al minuto"
+        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}" + (s.rising?.takeIf { it.perMinute > 0 }?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
+        s.rising != null && s.rising.perMinute > 0 -> "+${Fmt.dec2(s.rising.perMinute)}% al minuto"
         else -> "Ricarica ${Fmt.chargeSpeed(s.chargeW).lowercase()}"
     }
     return Analyzer.hoursLeft(live.level, s.mixedRate)?.let { "Dura ancora circa ${Fmt.roughly(it)}" }
@@ -500,6 +502,8 @@ fun ChargeScreen(s: UiState, a: Actions) {
     }
 
     if (s.charging) Panel {
+        val cents = livePercent(live.level, s.rising)
+        Fact("Livello", "${cents / 100},${(cents % 100).toString().padStart(2, '0')}%")
         Fact("Piena tra", s.msToFull?.let(Fmt::duration) ?: if (live.level >= 100) "Già piena" else "In stima")
         if (cur != null) Fact("Aggiunti finora", "${live.level - cur.fromLevel}% in ${Fmt.duration(s.now - cur.start)}")
         LevelRow(s.check)
