@@ -170,8 +170,11 @@ fun TimeChart(
     idle: String,
     summary: String,
     height: Dp = 150.dp,
+    /** Il punto più alto e come chiamarlo. */
+    peak: Pair<Point, String>? = null,
 ) {
     val c = Pila.colors
+    val bold = Pila.strong.copy(color = c.ink)
     var touch by remember { mutableStateOf<Float?>(null) }
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
@@ -216,6 +219,13 @@ fun TimeChart(
                 val tx = (left + w * k / 3 - if (k == 0) 0f else if (k == 3) t.size.width.toFloat() else t.size.width / 2f)
                 drawText(t, topLeft = Offset(tx, size.height - t.size.height))
             }
+            if (picked == null) peak?.let { (p, name) ->
+                val at = Offset(x(p.ts), y(p.y))
+                drawCircle(c.surface, 7.dp.toPx(), at)
+                drawCircle(c.energy, 5.dp.toPx(), at)
+                val t = measurer.measure(name, bold)
+                drawText(t, topLeft = Offset((at.x - t.size.width / 2).coerceIn(left, size.width - t.size.width), max(0f, at.y - 9.dp.toPx() - t.size.height)))
+            }
             picked?.let {
                 drawLine(c.muted, Offset(x(it.ts), top), Offset(x(it.ts), top + h), 1.dp.toPx())
                 drawCircle(c.surface, 7.dp.toPx(), Offset(x(it.ts), y(it.y)))
@@ -244,17 +254,18 @@ private fun DrawScope.line(pts: List<Point>, x: (Long) -> Float, y: (Double) -> 
 @Composable
 fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
     val c = Pila.colors
-    var sel by remember { mutableStateOf<Int?>(null) }
+    var pick by remember { mutableStateOf<Int?>(null) }
+    val sel = pick ?: days.lastIndex
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
     val strong = Pila.tiny.copy(color = c.ink)
     val used = days.dropLast(1).filter { it.ms > 0 }
     val avg = if (used.isEmpty()) null else used.sumOf { it.ms } / used.size
     val max = max(1.0, ceil(days.maxOf { it.ms } / DrainStats.HOUR))
-    val shown = sel?.let { days[it] }
-    val head = if (shown != null) "${Fmt.dayTime(shown.dayStart).substringBefore(',')}: ${Fmt.duration(shown.ms)}"
-    else "Oggi ${Fmt.duration(days.last().ms)}" + (avg?.let { ", in media ${Fmt.duration(it)} al giorno" } ?: "")
-    Text(head, Modifier.padding(top = 2.dp, bottom = 14.dp), style = Pila.small, color = if (shown != null) c.ink else c.muted)
+    val shown = days[sel]
+    val name = if (sel == days.lastIndex) "Oggi" else Fmt.dayTime(shown.dayStart).substringBefore(',')
+    val head = "$name ${Fmt.duration(shown.ms)}" + (avg?.let { ", in media ${Fmt.duration(it)} al giorno" } ?: "")
+    Text(head, Modifier.padding(top = 2.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
     Canvas(
         Modifier.fillMaxWidth().height(140.dp)
             .semantics { contentDescription = days.joinToString { "${Fmt.day(it.dayStart)} ${Fmt.duration(it.ms)}" } }
@@ -262,7 +273,7 @@ fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
                 awaitEachGesture {
                     val d = awaitFirstDown(requireUnconsumed = false)
                     val i = (d.position.x / size.width * days.size).toInt().coerceIn(0, days.lastIndex)
-                    sel = if (sel == i) null else i
+                    pick = i.takeIf { it != days.lastIndex }
                 }
             },
     ) {
@@ -283,18 +294,18 @@ fun DayBars(days: List<DayScreen>, names: Map<String, String>) {
                         topLeftCornerRadius = CornerRadius(r), topRightCornerRadius = CornerRadius(r),
                     ),
                 )
-            }, c.on.copy(alpha = if (sel == null || sel == i) 1f else .4f))
+            }, c.on.copy(alpha = if (sel == i) 1f else .4f))
             val today = i == days.lastIndex
             if (d.ms >= 60_000) {
                 val m = (d.ms + 30_000) / 60_000 // arrotonda come il titolo
-                val v = measurer.measure(if (m < 60) "${m}m" else "${m / 60}h ${"%02d".format(m % 60)}", if (today || sel == i) strong else axis)
+                val v = measurer.measure(if (m < 60) "${m}m" else "${m / 60}h ${"%02d".format(m % 60)}", if (sel == i) strong else axis)
                 drawText(v, topLeft = Offset(cx - v.size.width / 2, top + h - bh - v.size.height - 2.dp.toPx()))
             }
-            val l = measurer.measure(if (today) "oggi" else Fmt.day(d.dayStart), if (today || sel == i) strong else axis)
+            val l = measurer.measure(if (today) "oggi" else Fmt.day(d.dayStart), if (sel == i) strong else axis)
             drawText(l, topLeft = Offset(cx - l.size.width / 2, size.height - l.size.height))
         }
     }
-    DayDetail(shown ?: days.last(), names)
+    DayDetail(shown, names)
 }
 
 /** A che ora e in quali app è stato acceso lo schermo quel giorno. */
@@ -313,11 +324,6 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (h in listOf("0:00", "6:00", "12:00", "18:00", "24:00")) Text(h, style = Pila.tiny, color = c.muted)
     }
-    if (d.idle.isNotEmpty()) Text(
-        "In grigio, non contate: ${Fmt.duration(d.idleMs)} in cui il telefono era attivo ma nessuno lo guardava, per esempio con Android Auto" +
-            (d.idlePct?.let { ". Batteria usata: ${Fmt.dec(it)}%" } ?: ""),
-        Modifier.padding(top = 8.dp), style = Pila.small, color = c.muted,
-    )
     if (d.longest.isNotEmpty()) {
         Text("I tratti più lunghi", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
         for (x in d.longest) Fact(

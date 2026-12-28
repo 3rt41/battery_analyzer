@@ -15,7 +15,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DonutLarge
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,7 +34,6 @@ enum class Tab(val label: String, val icon: ImageVector) {
     NOW("Ora", Icons.Rounded.BatteryStd),
     DRAIN("Consumi", Icons.Rounded.DonutLarge),
     CHARGE("Ricarica", Icons.Rounded.Bolt),
-    HEALTH("Salute", Icons.Rounded.Favorite),
 }
 
 @Composable
@@ -83,8 +81,7 @@ fun Shell(
                     if (settings) settingsContent() else when (tab) {
                         Tab.NOW -> NowScreen(s, a)
                         Tab.DRAIN -> DrainScreen(s, a)
-                        Tab.CHARGE -> ChargeScreen(s, a)
-                        Tab.HEALTH -> HealthScreen(s)
+                        Tab.CHARGE -> ChargeScreen(s)
                     }
                     Gap(12.dp)
                 }

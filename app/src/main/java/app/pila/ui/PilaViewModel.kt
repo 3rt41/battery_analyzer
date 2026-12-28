@@ -16,7 +16,6 @@ import app.pila.core.DrainStats
 import app.pila.core.Habits
 import app.pila.core.Health
 import app.pila.core.Fmt
-import app.pila.core.Intake
 import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
@@ -80,7 +79,6 @@ data class UiState(
     val check: LevelCheck? = null,
     val days: List<DayScreen> = emptyList(),
     val health: Health? = null,
-    val capacityTrend: List<Pair<Long, Double>> = emptyList(),
     val facts: BatteryFacts? = null,
     val habits: Habits? = null,
     /** Le ricariche vere, dalla più recente. */
@@ -95,8 +93,8 @@ data class UiState(
     val situations: List<Situation> = emptyList(),
     /** Da quando è stato staccato il cavo. */
     val unplugged: DrainStats? = null,
-    /** La carica entrata ogni 10%. */
-    val intake: List<Intake> = emptyList(),
+    /** Le ultime 12 ore. */
+    val half: Curve? = null,
     /** Il nome delle app in [days]. */
     val names: Map<String, String> = emptyMap(),
 ) {
@@ -273,11 +271,12 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val day = Analyzer.slice(all, now - DAY)
         val doze = Analyzer.doze(pila.store.doze(), all, now)
         val rests = Analyzer.rests(doze, all, now - DAY, now, full)
-        val sinceFull = Analyzer.sinceFull(all)?.let { a ->
-            val s = Analyzer.slice(all, a.ts)
-            val r = Analyzer.rests(doze, all, a.ts, now, full)
-            Curve(a.ts, a.level, s, Analyzer.stretches(s, r, full), r)
+        fun curve(from: Long, level: Int): Curve {
+            val x = Analyzer.slice(all, from)
+            val r = Analyzer.rests(doze, all, from, now, full)
+            return Curve(from, level, x, Analyzer.stretches(x, r, full), r)
         }
+        val sinceFull = Analyzer.sinceFull(all)?.let { curve(it.ts, it.level) }
         val sessions = Analyzer.sessions(all).asReversed().take(20)
         // Il controllo dei watt vale sull'ultima ricarica che ha davvero caricato, o su quella in corso.
         val plugged = all.lastOrNull()?.onBattery == false
@@ -296,8 +295,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
-                days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, capacityTrend = measures.mapNotNull { m -> m.full(facts.designMah)?.let { mah -> m.start to mah } }, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), intake = Analyzer.intake(all), unplugged = Analyzer.unplugged(all, full),
+                days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
+                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), half = curve(now - DAY / 2, 0), unplugged = Analyzer.unplugged(all, full),
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }

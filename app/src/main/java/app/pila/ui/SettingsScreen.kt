@@ -2,8 +2,6 @@ package app.pila.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,6 +65,14 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
             }
         }
     }
+    s.health?.let { h ->
+        Panel {
+            Title("Batteria")
+            Gap(4.dp)
+            Fact("Stato", h.percent?.let { "$it%" } ?: "Da misurare", if (h.percent == null) "Serve una ricarica di almeno 25 punti" else null)
+            h.fullMah?.let { Fact("Capacità effettiva", "${Fmt.int(it)} mAh", h.designMah?.let { d -> "Di fabbrica: ${Fmt.int(d)} mAh" }) }
+        }
+    }
     Panel {
         Title("Misure")
         val auto = s.facts?.designMah?.takeIf { prefs.designMah == 0 }
@@ -74,11 +80,6 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
             "Capacità di fabbrica (mAh)", auto?.let { "Automatica: ${Fmt.int(it)}" } ?: "Es. 5000",
             auto?.let { "Rilevata: ${Fmt.int(it)} mAh in totale. Serve a calcolare il degrado" } ?: "Il totale, non quello di una cella. Serve a calcolare il degrado", prefs.designMah, 500..30_000,
         ) { prefs.designMah = it; onChanged() }
-        val phone = s.facts?.phone?.takeIf { prefs.maxChargeW == 0 }
-        NumberField(
-            "Ricarica massima (W)", phone?.let { "Automatica: ${it.maxW}" } ?: "Es. 45",
-            phone?.let { "${it.name}: ${it.maxW} W" } ?: "Modello ${Build.MODEL} non riconosciuto, la trovi nella scheda tecnica", prefs.maxChargeW, 5..300,
-        ) { prefs.maxChargeW = it; onChanged() }
         var cells by remember { mutableStateOf(prefs.cells) }
         Text("Celle della batteria", Modifier.padding(top = 18.dp, bottom = 8.dp), style = Pila.body, color = c.ink)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

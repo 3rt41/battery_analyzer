@@ -80,9 +80,9 @@ class ScreenshotTest {
         return UiState(
             now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
-            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), trend, BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
+            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
             Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), OwnCost(9_400, 9 * h), 
-        ).copy(unplugged = d, intake = listOf(312.0 to 27.0, 305.0 to 26.0, 309.0 to 20.0, 301.0 to 13.0, 306.0 to 12.0, 311.0 to 7.0, 318.0 to 4.0).mapIndexed { i, x -> Intake(30 + i * 10, 40 + i * 10, x.first, x.second, 1) }, names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
+        ).copy(unplugged = d, half = (now - 12 * h).let { f -> Curve(f, 0, Analyzer.slice(all, f), Analyzer.stretches(Analyzer.slice(all, f), emptyList(), 4700.0), emptyList()) }, names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
             Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
             Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 14 * h, 210.0, 60 * h, 108.0), Situation(Place.WEAK, 23 * h / 4, 125.0, 16 * h, 100.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
         ), check = LevelCheck.of(LevelCheck.lastCharge(all), 4700.0))
@@ -123,7 +123,7 @@ class ScreenshotTest {
         at((use.start + use.end) / 2) { click(it) }
         rule.onNodeWithText("Tocca un tratto della curva").assertExists()
     }
-    @Test fun `il grafico passa dalle 24 ore all'ultima carica`() {
+    @Test fun `il grafico parte dall'ultima carica e passa a 24 e 12 ore`() {
         val s = state(false, false)
         val f = Fake(now - 53 * h, 97.0)
         for (k in 0 until 6) f.run(60, 9.0, true).run(if (k == 2) 40 else 400, .7, false).run(if (k == 2) 20 else 45, 6.0, true)
@@ -131,10 +131,15 @@ class ScreenshotTest {
         f.add(false)
         val rests = listOf(Rest(now - 51 * h, now - 46 * h, 5 * h, 0, 3.0))
         shot("1-ora-dalla-carica", s.copy(sinceFull = Curve(f.out.first().ts, 97, f.out, Analyzer.stretches(f.out, rests, 4700.0), rests)), Tab.NOW)
-        rule.onNodeWithText("Ultime 24 ore").assertExists()
-        rule.onNodeWithText("Dall'ultima carica").performClick()
-        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("Dal 97%, ven 18 dic, 13:40").assertExists()
+        for (k in listOf("24 ore", "12 ore")) {
+            rule.onNodeWithText(k).performClick()
+            rule.mainClock.advanceTimeBy(500)
+            rule.onNodeWithText("Ultime $k").assertExists()
+        }
+        save("1-ora-12")
+        rule.onNodeWithText("Ultima carica").performClick()
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithContentDescription("Livello della batteria", substring = true).performTouchInput { click(Offset(width * .22f, height * .5f)) }
         rule.mainClock.advanceTimeBy(500)
         save("1-ora-dalla-carica")
@@ -168,6 +173,12 @@ class ScreenshotTest {
         rule.onNodeWithText("142", substring = true).assertDoesNotExist()
         rule.onNodeWithText("In media 7,3% all'ora", substring = true).assertExists()
     }
+    /** Il giudizio compare solo sulla settimana. */
+    @Test fun consumiSettimana() {
+        shot("2-consumi-7", state(true, false).copy(period = Period.WEEK), Tab.DRAIN)
+        rule.onNodeWithText("Consumo normale").assertExists()
+        rule.onNodeWithText("Perché").assertDoesNotExist()
+    }
     @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
@@ -183,8 +194,6 @@ class ScreenshotTest {
         s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
     }, Tab.CHARGE)
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
-    @Test fun salute() = shot("4-salute", state(false, false), Tab.HEALTH)
-    @Test fun saluteDubbia() = shot("4-salute-dubbia", state(true, false).copy(capacityTrend = emptyList()), Tab.HEALTH)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
 
     private fun first(): UiState {
@@ -203,6 +212,5 @@ class ScreenshotTest {
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)
     @Test fun primoAvvioRicarica() = shot("0-primo-avvio-ricarica", first(), Tab.CHARGE)
-    @Test fun primoAvvioSalute() = shot("0-primo-avvio-salute", first(), Tab.HEALTH)
     @Test fun vuoto() = shot("0-vuoto", UiState(now), Tab.NOW)
 }
