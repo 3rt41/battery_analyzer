@@ -117,7 +117,7 @@ fun NowScreen(s: UiState, a: Actions) {
             if (w > 0) Text("${Fmt.watts(w)} W", style = Pila.strong, color = Color.White)
         }
         Spacer(Modifier.weight(1f))
-        Percent(live.level, s.rising)
+        if (s.charging) Percent(live.level, s.rising) else Text("${live.level}%", style = Pila.hero, color = Color.White)
         Text(outlook(s), style = Pila.body, color = Color.White)
     }
     Setup(s, a)

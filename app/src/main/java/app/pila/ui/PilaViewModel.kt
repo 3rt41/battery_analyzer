@@ -142,13 +142,13 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             val plugged = s != null && !s.onBattery
             val full = if (plugged) pila.battery.msToFull() else null
             val offered = if (plugged) pila.battery.offeredWatts() else null
-            val rising = s?.let {
+            val rising = s?.takeIf { plugged }?.let {
                 val v = _state.value
                 val past = pila.store.samples(s.ts - 12 * 3_600_000L).filter { it.elapsed < s.elapsed }
                 LiveLevel.of(past + s, v.health?.fullMah ?: v.facts?.designMah)
             }
             _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, offeredW = offered, rising = rising) }
-            delay(if (plugged) 1500 else 3000)
+            delay(if (plugged) 1500 else 5000)
         }
     }
 
