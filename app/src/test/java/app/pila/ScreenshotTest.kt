@@ -153,6 +153,21 @@ class ScreenshotTest {
         at((use.start + use.end) / 2) { click(it) }
         rule.onNodeWithText("Tocca un tratto della curva").assertExists()
     }
+    /** Tanti risvegli brevi: qui doze e schermo spento si devono distinguere anche quando un tratto scelto attenua il resto. */
+    @Test fun pomeriggioSpezzato() {
+        val f = Fake(now - 8 * h, 90.0); val rests = ArrayList<Rest>()
+        for (k in 0 until 9) {
+            val a = f.ts; f.run(25 + k % 3 * 6, 4.0, false); rests += Rest(a, f.ts, f.ts - a, 0, 1.5)
+            f.run(6 + k % 2 * 8, 5.0, false)
+            if (k % 3 == 1) f.run(12, 14.0, true)
+        }
+        f.run(60, 20.0, true).add(true)
+        val st = Analyzer.stretches(f.out, rests, 4700.0)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { PilaTheme(true) { androidx.compose.foundation.layout.Column { for (p in listOf(null, st.last { it.use == Use.ON && it.end < f.ts }.start)) Panel { DayChart(f.out, st, rests, f.out.first().ts, f.ts, p) } } } }
+        save("1-ora-spezzato")
+    }
+
     @Test fun `due dita ingrandiscono la curva`() {
         val s = state(false, false)
         rule.setContent { PilaTheme(true) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { Panel { DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now) } } } }

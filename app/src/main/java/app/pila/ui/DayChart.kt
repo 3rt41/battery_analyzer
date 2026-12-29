@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -73,6 +75,10 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/** Quanto è pieno lo sfondo sotto la curva, e quanto resta di ciò che non è scelto: sotto questi valori i colori si confondono. */
+private const val FILL = .5f
+private const val DIM = .5f
 
 /** Lo spazio di una striscia sotto la curva. */
 private val LANE = 16.dp
@@ -181,7 +187,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 curve(samples, ::x, ::y) { use, area, line ->
                     val k = color(use, c)
                     fun paint(k: Color) {
-                        drawPath(area, k.copy(alpha = alpha * if (use == Use.CHARGE) .14f else .34f))
+                        drawPath(area, k.copy(alpha = alpha * if (use == Use.CHARGE) .3f else FILL))
                         drawPath(line, k.copy(alpha = alpha), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     if (use != Use.OFF) paint(k) else {
@@ -192,7 +198,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 }
             }
             if (sel == null) all(1f) else {
-                all(.35f)
+                all(DIM)
                 val a = x(sel.start); val z = max(x(sel.end), a + 2.dp.toPx())
                 clipRect(left = a, right = z) { all(1f) }
                 for ((px, l) in listOf(a to sel.fromLevel, z to sel.toLevel)) {
@@ -203,7 +209,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             rests.forEach { r ->
                 val side = 16.dp.toPx()
                 val a = max(left, x(r.start)); val z = min(size.width, x(r.end))
-                if (z - a > side + 4.dp.toPx()) translate((a + z - side) / 2, y(0) - side - 5.dp.toPx()) { with(moon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.ink)) } }
+                if (z - a > side + 4.dp.toPx()) translate((a + z - side) / 2, y(0) - side - 5.dp.toPx()) { with(moon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.bg)) } }
             }
             }
             // Rete e risparmio energetico: una striscia a testa sotto la curva, con la sua icona allineata a sinistra.
@@ -222,7 +228,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             fun bar(from: Long, to: Long, k: Color, least: Float) {
                 val a = max(left, x(from)); val z = min(size.width, max(x(to), a + least))
                 fun piece(a: Float, z: Float, alpha: Float) { if (z > a) drawRect(k.copy(alpha = k.alpha * alpha), Offset(a, lane - thick / 2), Size(z - a, thick)) }
-                piece(a, z, if (sel == null) 1f else .35f)
+                piece(a, z, if (sel == null) 1f else DIM)
                 if (sel != null) piece(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
             }
             if (nets.isNotEmpty()) {
@@ -249,13 +255,10 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             }
         }
         FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Key(c.on, "Schermo acceso")
-            Key(c.off, "Schermo spento")
-            if (rests.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.Bedtime, null, Modifier.size(16.dp), tint = c.doze)
-                Text("Doze, il telefono dorme", style = Pila.small, color = c.muted)
-            }
-            if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
+            AreaKey(c.on, "Schermo acceso")
+            AreaKey(c.off, "Schermo spento")
+            if (rests.isNotEmpty()) AreaKey(c.doze, "Doze, il telefono dorme", icon = Icons.Rounded.Bedtime)
+            if (stretches.any { it.use == Use.CHARGE }) AreaKey(c.energy, "In carica", fill = .3f)
         }
         if (lanes > 0) {
             Text(if (lanes > 1) "Nelle strisce sotto la curva" else "Nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)
@@ -291,6 +294,15 @@ private fun Happened(x: Stretch, explain: suspend (Stretch) -> Story?) {
             })
         }
     }
+}
+
+/** Il quadratino ha lo stesso sfondo e lo stesso bordo della curva: si riconosce a colpo d'occhio. */
+@Composable
+private fun AreaKey(color: Color, text: String, fill: Float = FILL, icon: ImageVector? = null) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Box(Modifier.size(16.dp).background(color.copy(alpha = fill), RoundedCornerShape(5.dp)).border(1.5.dp, color, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+        if (icon != null) Icon(icon, null, Modifier.size(10.dp), tint = Pila.colors.bg)
+    }
+    Text(text, style = Pila.small, color = Pila.colors.muted)
 }
 
 @Composable
