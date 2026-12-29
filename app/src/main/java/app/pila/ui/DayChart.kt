@@ -40,6 +40,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -206,9 +209,15 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             // Rete e risparmio energetico: una striscia a testa sotto la curva, con la sua icona allineata a sinistra.
             var lane = y(0) + 13.dp.toPx()
             val thick = 7.dp.toPx()
-            fun strip(icon: VectorPainter, tint: Color) {
+            /** Una striscia arrotondata, con la sua icona: il fondo si vede dove non c'è niente da dire. */
+            fun strip(icon: VectorPainter, tint: Color, fill: () -> Unit) {
                 val side = 14.dp.toPx()
                 translate(left - side - 5.dp.toPx(), lane - side / 2) { with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(tint)) } }
+                clipPath(Path().apply { addRoundRect(RoundRect(left, lane - thick / 2, size.width, lane + thick / 2, CornerRadius(thick / 2))) }) {
+                    drawRect(c.raised, Offset(left, lane - thick / 2), Size(w, thick))
+                    fill()
+                }
+                lane += LANE.toPx()
             }
             fun bar(from: Long, to: Long, k: Color, least: Float) {
                 val a = max(left, x(from)); val z = min(size.width, max(x(to), a + least))
@@ -217,15 +226,15 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 if (sel != null) piece(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
             }
             if (nets.isNotEmpty()) {
-                strip(wifi, c.muted)
+                strip(wifi, c.mobile) {
                 // I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
                 for (n in nets.sortedBy { it.place == Place.WEAK }) if (x(n.end) > left) bar(n.start, n.end, netColor(n.place, c), if (n.place == Place.WEAK) 2.dp.toPx() else 0f)
-                lane += LANE.toPx()
+                }
             }
             if (savers.isNotEmpty()) {
-                strip(leaf, c.energy)
-                drawRect(c.raised, Offset(left, lane - thick / 2), Size(w, thick))
+                strip(leaf, c.energy) {
                 for (v in savers) if (x(v.last) > left) bar(v.first, v.last, c.energy, 2.dp.toPx())
+                }
             }
             for (k in 0..3) {
                 val t = measurer.measure((viewA + (viewZ - viewA) * k / 3).let { if (viewZ - viewA > 25 * 3_600_000L) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
@@ -290,9 +299,10 @@ private fun Key(color: Color, text: String) = Row(verticalAlignment = Alignment.
     Text(text, style = Pila.small, color = Pila.colors.muted)
 }
 
-private val NETS = listOf(Place.WIFI to "Wi-Fi", Place.MOBILE to "Dati mobili", Place.WEAK to "Dati, segnale scarso o assente", Place.OFFLINE to "Senza rete")
+private val NETS = listOf(Place.WIFI to "Wi-Fi", Place.MOBILE to "Dati mobili", Place.WEAK to "Segnale scarso o assente", Place.OFFLINE to "Senza rete")
 
-private fun netColor(p: Place, c: Palette) = when (p) { Place.WIFI -> c.muted.copy(alpha = .4f); Place.WEAK -> c.high; Place.OFFLINE -> c.raised; else -> c.ink }
+/** La rete è azzurra, più viva quando costa di più; il corallo resta ai problemi. */
+private fun netColor(p: Place, c: Palette) = when (p) { Place.WIFI -> c.wifi; Place.WEAK -> c.high; Place.OFFLINE -> c.raised; else -> c.mobile }
 
 private fun color(use: Use, c: Palette) = when (use) { Use.ON -> c.on; Use.OFF -> c.off; Use.CHARGE -> c.energy }
 
