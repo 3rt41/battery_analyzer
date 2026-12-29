@@ -6,8 +6,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,11 +61,15 @@ import app.pila.core.Sample
 import app.pila.core.Story
 import app.pila.core.Stretch
 import app.pila.core.Use
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val DOZE_FILL = .38f
+
+/** L'ingrandimento massimo: le letture arrivano ogni paio di minuti, più vicino non c'è altro da vedere. */
+private const val CLOSEST = 15 * 60_000L
 
 /** Il livello tra [from] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo. */
 @Composable
@@ -71,7 +77,10 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val c = Pila.colors
     var picked by remember { mutableStateOf(start) }
     val list by rememberUpdatedState(stretches)
-    val range by rememberUpdatedState(from to to)
+    val whole by rememberUpdatedState(from to to)
+    /** La parte ingrandita con due dita, null se si vede tutto. */
+    var zoom by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val (viewA, viewZ) = zoom ?: (from to to)
     // Oltre le 24 ore la stessa ora torna più volte: serve anche il giorno.
     val days = to - from > 25 * 3_600_000L
     val nets = remember(samples) { Analyzer.nets(samples) }
@@ -85,7 +94,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(sel?.let { (if (days) Fmt.day(it.start) + " " else "") + times(it) } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
-                Text(sel?.let(::detail) ?: "Vedi quanto ha consumato e cosa è successo", style = Pila.small, color = c.muted, minLines = 2, maxLines = 2)
+                Text(sel?.let(::detail) ?: "Vedi cosa è successo. Allarga due dita per ingrandire", style = Pila.small, color = c.muted, minLines = 2, maxLines = 2)
             }
             if (sel != null) Column(horizontalAlignment = Alignment.End) {
                 Text(change(sel), style = Pila.figure, color = color(sel.use, c))
@@ -97,20 +106,49 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             Modifier.fillMaxWidth().height(if (nets.isEmpty()) 190.dp else 204.dp).pointerInput(Unit) {
                 val left = 36.dp.toPx()
                 fun at(x: Float): Long? {
-                    val (a, z) = range
+                    val (a, z) = zoom ?: whole
                     val perPx = (z - a) / (size.width - left)
                     val t = a + ((x - left) * perPx).toLong()
                     fun far(s: Stretch) = max(0L, max(s.start - t, t - s.end))
                     // Un uso breve è largo pochi punti: vicino al dito vince lui.
                     return (list.filter { it.use == Use.ON && far(it) <= 7.dp.toPx() * perPx }.minByOrNull(::far) ?: list.minByOrNull(::far))?.start
                 }
+                // Ingrandisce attorno alle dita e sposta, senza mai uscire dalla curva.
+                fun view(x: Float, by: Float, pan: Float) {
+                    val (from, to) = whole
+                    val (a, z) = zoom ?: whole
+                    val w = (size.width - left).toDouble()
+                    val span = ((z - a) / by).toLong().coerceIn(min(CLOSEST, to - from), to - from)
+                    val at = ((x - left) / w).coerceIn(.0, 1.0)
+                    val start = (a + at * (z - a) - at * span - pan / w * span).toLong().coerceIn(from, to - span)
+                    zoom = if (span >= (to - from) * .99) null else start to start + span
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var moved = false
-                    // Lo scorrimento verticale resta alla pagina.
-                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { ch, _ -> ch.consume(); moved = true; picked = at(ch.position.x) }
-                    if (drag != null) horizontalDrag(drag.id) { it.consume(); picked = at(it.position.x) }
-                    else if (!moved && currentEvent.changes.none { it.pressed || it.isConsumed }) at(down.position.x).let { picked = if (picked == it) null else it }
+                    var pinched = false; var dragged = false
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val on = e.changes.filter { it.pressed }
+                        if (on.isEmpty()) {
+                            if (!pinched && !dragged && e.changes.none { it.isConsumed }) at(down.position.x).let { picked = if (picked == it) null else it }
+                            break
+                        }
+                        val ch = on.first()
+                        if (on.size > 1) {
+                            pinched = true
+                            val mid = e.calculateCentroid(useCurrent = false)
+                            if (mid != Offset.Unspecified) view(mid.x, e.calculateZoom(), e.calculatePan().x)
+                        } else if (!pinched && !dragged) {
+                            val d = ch.position - down.position
+                            // Lo scorrimento verticale resta alla pagina.
+                            if (ch.isConsumed || abs(d.y) > viewConfiguration.touchSlop && abs(d.y) >= abs(d.x)) break
+                            if (abs(d.x) <= viewConfiguration.touchSlop) continue
+                            dragged = true
+                        }
+                        // Con un dito: da ingrandita la curva si sposta, altrimenti si passa da un tratto all'altro.
+                        if (on.size == 1) if (zoom != null) view(ch.position.x, 1f, ch.positionChange().x) else if (!pinched) picked = at(ch.position.x)
+                        e.changes.forEach { it.consume() }
+                    }
                 }
             },
         ) {
@@ -118,7 +156,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             val top = 8.dp.toPx()
             val h = size.height - (if (nets.isEmpty()) 20 else 34).dp.toPx() - top
             val w = size.width - left
-            fun x(ts: Long) = left + (ts - from).toFloat() / max(1L, to - from) * w
+            fun x(ts: Long) = left + ((ts - viewA).toDouble() / max(1L, viewZ - viewA) * w).toFloat()
             fun y(level: Int) = top + h * (1 - level / 100f)
 
             for (v in intArrayOf(0, 50, 100)) {
@@ -126,6 +164,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 val t = measurer.measure("$v%", axis)
                 drawText(t, topLeft = Offset(0f, y(v) - t.size.height / 2))
             }
+            clipRect(left = if (zoom == null) 0f else left, right = if (zoom == null) size.width + 4.dp.toPx() else size.width) {
             // Il risparmio energetico è una fascia dietro la curva, con la fogliolina dove la curva non passa.
             for (r in savers) {
                 val a = max(left, x(r.first)); val z = min(size.width, x(r.last))
@@ -163,6 +202,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 val a = max(left, x(r.start)); val z = min(size.width, x(r.end))
                 if (z - a > t.size.width + 8.dp.toPx()) drawText(t, topLeft = Offset((a + z - t.size.width) / 2, y(0) - t.size.height - 4.dp.toPx()))
             }
+            }
             // La rete sta in una striscia a parte. I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
             val strip = y(0) + 7.dp.toPx()
             for (n in nets.sortedBy { it.place == Place.WEAK }) {
@@ -172,9 +212,15 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 if (sel != null) bar(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
             }
             for (k in 0..3) {
-                val t = measurer.measure((from + (to - from) * k / 3).let { if (days) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
+                val t = measurer.measure((viewA + (viewZ - viewA) * k / 3).let { if (viewZ - viewA > 25 * 3_600_000L) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
                 val tx = left + w * k / 3 - if (k == 0) 0f else if (k == 3) t.size.width.toFloat() else t.size.width / 2f
                 drawText(t, topLeft = Offset(tx, size.height - t.size.height))
+            }
+        }
+        zoom?.let { (a, z) ->
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ingrandito: " + (if (days) Fmt.day(a) + " " else "") + "${Fmt.time(a)} - ${Fmt.time(z)}", Modifier.weight(1f), style = Pila.small, color = c.ink)
+                Pill("Vedi tutto", false, { zoom = null })
             }
         }
         FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

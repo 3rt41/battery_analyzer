@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -151,6 +152,26 @@ class ScreenshotTest {
         rule.onNodeWithText("${Fmt.time(use.start)} - ${Fmt.time(use.end)}").assertExists()
         at((use.start + use.end) / 2) { click(it) }
         rule.onNodeWithText("Tocca un tratto della curva").assertExists()
+    }
+    @Test fun `due dita ingrandiscono la curva`() {
+        val s = state(false, false)
+        rule.setContent { PilaTheme(true) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { Panel { DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now) } } } }
+        val chart = rule.onNodeWithContentDescription("Livello della batteria", substring = true)
+        chart.performTouchInput { val m = Offset(width * .6f, height * .5f); pinch(m - Offset(40f, 0f), m - Offset(200f, 0f), m + Offset(40f, 0f), m + Offset(200f, 0f)) }
+        rule.waitForIdle()
+        fun shown() = rule.onNodeWithText("Ingrandito", substring = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+        val first = shown()
+        rule.onNodeWithText("Tocca un tratto della curva").assertExists() // le due dita non scelgono niente
+        save("1-ora-zoom")
+        // un dito sposta la parte ingrandita, un tocco sceglie il tratto
+        chart.performTouchInput { down(Offset(width * .4f, height * .5f)); moveBy(Offset(60f, 0f)); moveBy(Offset(100f, 0f)); up() }
+        rule.waitForIdle()
+        org.junit.Assert.assertNotEquals(first, shown())
+        rule.onNodeWithText("Tocca un tratto della curva").assertExists()
+        chart.performTouchInput { click(Offset(width * .6f, height * .5f)) }
+        rule.onNodeWithText("Tocca un tratto della curva").assertDoesNotExist()
+        rule.onNodeWithText("Vedi tutto").performClick()
+        rule.onNodeWithText("Ingrandito", substring = true).assertDoesNotExist()
     }
     @Test fun `il grafico parte dall'ultima carica e passa a 24 e 12 ore`() {
         val s = state(false, false)
