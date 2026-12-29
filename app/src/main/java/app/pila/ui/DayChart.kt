@@ -22,11 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +71,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Lo spazio di una striscia sotto la curva. */
+private val LANE = 16.dp
+
 /** L'ingrandimento massimo: le letture arrivano ogni paio di minuti, più vicino non c'è altro da vedere. */
 private const val CLOSEST = 15 * 60_000L
 
@@ -86,6 +91,8 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val days = to - from > 25 * 3_600_000L
     val nets = remember(samples) { Analyzer.nets(samples) }
     val savers = remember(samples) { Analyzer.savers(samples) }
+    val lanes = (if (nets.isEmpty()) 0 else 1) + if (savers.isEmpty()) 0 else 1
+    val wifi = rememberVectorPainter(Icons.Rounded.Wifi)
     val leaf = rememberVectorPainter(Icons.Rounded.Eco)
     val moon = rememberVectorPainter(Icons.Rounded.Bedtime)
     val sel = stretches.firstOrNull { it.start == picked }
@@ -105,7 +112,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         }
         Gap(12.dp)
         Canvas(
-            Modifier.fillMaxWidth().height(if (nets.isEmpty()) 190.dp else 204.dp).pointerInput(Unit) {
+            Modifier.fillMaxWidth().height(190.dp + LANE * lanes).pointerInput(Unit) {
                 val left = 36.dp.toPx()
                 fun at(x: Float): Long? {
                     val (a, z) = zoom ?: whole
@@ -156,7 +163,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         ) {
             val left = 36.dp.toPx()
             val top = 8.dp.toPx()
-            val h = size.height - (if (nets.isEmpty()) 20 else 34).dp.toPx() - top
+            val h = size.height - (20.dp + LANE * lanes).toPx() - top
             val w = size.width - left
             fun x(ts: Long) = left + ((ts - viewA).toDouble() / max(1L, viewZ - viewA) * w).toFloat()
             fun y(level: Int) = top + h * (1 - level / 100f)
@@ -167,19 +174,6 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 drawText(t, topLeft = Offset(0f, y(v) - t.size.height / 2))
             }
             clipRect(left = if (zoom == null) 0f else left, right = if (zoom == null) size.width + 4.dp.toPx() else size.width) {
-            // Il risparmio energetico è una fascia dietro la curva, con la fogliolina dove la curva non passa.
-            for (r in savers) {
-                val a = max(left, x(r.first)); val z = min(size.width, x(r.last))
-                if (z <= a) continue
-                drawRect(c.energy.copy(alpha = .16f), Offset(a, y(100)), Size(z - a, y(0) - y(100)))
-                drawRect(c.energy, Offset(a, y(100)), Size(z - a, 2.dp.toPx()))
-                val side = 18.dp.toPx()
-                if (z - a < side / 2) continue
-                val high = samples.any { it.ts in r && it.level > 78 }
-                translate(((a + z - side) / 2).coerceIn(left, size.width - side), if (high) y(40) else y(100) + 7.dp.toPx()) {
-                    with(leaf) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.energy)) }
-                }
-            }
             fun all(alpha: Float) {
                 curve(samples, ::x, ::y) { use, area, line ->
                     val k = color(use, c)
@@ -209,13 +203,29 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 if (z - a > side + 4.dp.toPx()) translate((a + z - side) / 2, y(0) - side - 5.dp.toPx()) { with(moon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.ink)) } }
             }
             }
-            // La rete sta in una striscia a parte. I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
-            val strip = y(0) + 7.dp.toPx()
-            for (n in nets.sortedBy { it.place == Place.WEAK }) {
-                fun bar(a: Float, z: Float, alpha: Float) { if (z > a) netColor(n.place, c).let { drawRect(it.copy(alpha = it.alpha * alpha), Offset(a, strip), Size(z - a, 7.dp.toPx())) } }
-                val a = max(left, x(n.start)); val z = min(size.width, max(x(n.end), a + if (n.place == Place.WEAK) 2.dp.toPx() else 0f))
-                bar(a, z, if (sel == null) 1f else .35f)
-                if (sel != null) bar(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
+            // Rete e risparmio energetico: una striscia a testa sotto la curva, con la sua icona allineata a sinistra.
+            var lane = y(0) + 13.dp.toPx()
+            val thick = 7.dp.toPx()
+            fun strip(icon: VectorPainter, tint: Color) {
+                val side = 14.dp.toPx()
+                translate(left - side - 5.dp.toPx(), lane - side / 2) { with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(tint)) } }
+            }
+            fun bar(from: Long, to: Long, k: Color, least: Float) {
+                val a = max(left, x(from)); val z = min(size.width, max(x(to), a + least))
+                fun piece(a: Float, z: Float, alpha: Float) { if (z > a) drawRect(k.copy(alpha = k.alpha * alpha), Offset(a, lane - thick / 2), Size(z - a, thick)) }
+                piece(a, z, if (sel == null) 1f else .35f)
+                if (sel != null) piece(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
+            }
+            if (nets.isNotEmpty()) {
+                strip(wifi, c.muted)
+                // I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
+                for (n in nets.sortedBy { it.place == Place.WEAK }) if (x(n.end) > left) bar(n.start, n.end, netColor(n.place, c), if (n.place == Place.WEAK) 2.dp.toPx() else 0f)
+                lane += LANE.toPx()
+            }
+            if (savers.isNotEmpty()) {
+                strip(leaf, c.energy)
+                drawRect(c.raised, Offset(left, lane - thick / 2), Size(w, thick))
+                for (v in savers) if (x(v.last) > left) bar(v.first, v.last, c.energy, 2.dp.toPx())
             }
             for (k in 0..3) {
                 val t = measurer.measure((viewA + (viewZ - viewA) * k / 3).let { if (viewZ - viewA > 25 * 3_600_000L) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
@@ -237,15 +247,15 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 Text("Doze, il telefono dorme", style = Pila.small, color = c.muted)
             }
             if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
-            if (savers.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.Eco, null, Modifier.size(16.dp), tint = c.energy)
-                Text("Risparmio energetico", style = Pila.small, color = c.muted)
-            }
         }
-        if (nets.isNotEmpty()) {
-            Text("Rete, nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)
+        if (lanes > 0) {
+            Text(if (lanes > 1) "Nelle strisce sotto la curva" else "Nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((p, l) in NETS) if (nets.any { it.place == p }) Key(netColor(p, c), l)
+                if (savers.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.Eco, null, Modifier.size(16.dp), tint = c.energy)
+                    Text("Risparmio energetico", style = Pila.small, color = c.muted)
+                }
             }
         }
     }
