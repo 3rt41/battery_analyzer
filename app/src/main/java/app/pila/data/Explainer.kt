@@ -16,7 +16,10 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
 
     fun explain(x: Stretch, fullMah: Double?): Story? {
         if (x.use == Use.CHARGE) return null
-        val e = Episode.of(store.samples(x.start).takeWhile { it.ts <= x.end }, x, fullMah) ?: return null
+        val near = store.samples(x.start - DAY).takeWhile { it.ts <= x.end }
+        val full = Episode.fullCounter(near)
+        val e = Episode.of(near.filter { it.ts >= x.start }, x, fullMah, full) ?: return null
+        val recount = full?.let { f -> Episode.recount(near.filter { it.ts >= x.start - 3_600_000 }, f) }
         val granted = usage.granted()
         val before = if (granted) usage.timeline(x.start - DAY, x.end) else null
         val service = before?.service.orEmpty().mapValues { (_, l) -> l.sumOf { max(0L, min(it.last, x.end) - max(it.first, x.start)) } }
@@ -31,11 +34,15 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             Episode.Kind.USE -> "Il telefono era in uso" to "Le app aperte sono in Consumi, Ore di schermo."
             Episode.Kind.REST -> "Niente di strano" to "A schermo spento questo consumo rientra nella norma."
             Episode.Kind.REAL -> "Consumo vero" to "Il telefono ha lavorato a schermo spento: la corrente uscita spiega il calo."
-            Episode.Kind.JUMP -> "Probabile salto dell'indicatore" to "La percentuale è scesa molto più della corrente uscita, e il telefono non scaldava. Succede quando il telefono ricalcola la carica."
+            Episode.Kind.JUMP -> "Salto dell'indicatore" to (
+                if (recount != null) "Alle ${Fmt.time(recount)} il telefono ha ricalcolato la carica al ribasso, e la percentuale è scesa per raggiungere il nuovo valore. Quasi niente di questo calo è consumo."
+                else "La percentuale è scesa molto più della carica uscita, e il telefono non scaldava. Quasi niente di questo calo è consumo."
+            )
             Episode.Kind.UNCLEAR -> "Causa non chiara" to "Le letture non bastano per dire se il consumo è vero o se è saltato l'indicatore."
         }
         val facts = buildList {
-            e.watts?.let { add(Triple("Potenza media", "${Fmt.watts(it)} W", null)) }
+            if (e.kind == Episode.Kind.JUMP && e.counted != null) add(Triple("Carica uscita davvero", "${Fmt.dec(e.counted)}%", "Secondo il contatore del telefono"))
+            if (e.awake) e.watts?.let { add(Triple("Potenza media", "${Fmt.watts(it)} W", null)) }
             add(Triple("Temperatura", if (e.tempMax > e.tempFrom) "da ${Fmt.dec(e.tempFrom / 10.0)} a ${Fmt.dec(e.tempMax / 10.0)} °C" else "${Fmt.dec(e.tempFrom / 10.0)} °C", null))
             if (!e.screenOn) {
                 add(Triple("Processore sveglio", "${Fmt.duration(e.awakeMs)} su ${Fmt.duration(e.ms)}", null))
@@ -54,7 +61,7 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
     private fun log(x: Stretch, e: Episode, fullMah: Double?, service: List<Pair<String, Long>>, granted: Boolean) = buildString {
         appendLine("Pila, registro di un tratto")
         appendLine("${Fmt.dayTime(x.start)} - ${Fmt.time(x.end)}, ${x.use}, ${x.fromLevel}% > ${x.toLevel}%, ${Fmt.dec(x.pct)}%, capacità ${fullMah?.toInt()} mAh")
-        appendLine("Esito ${e.kind}: ${e.watts?.let(Fmt::dec2)} W, spiegato ${e.explained?.let(Fmt::dec2)}, sveglio ${e.awakeMs / 60_000} su ${e.ms / 60_000} min")
+        appendLine("Esito ${e.kind}: ${e.watts?.let(Fmt::dec2)} W, spiegato ${e.explained?.let(Fmt::dec2)}, contatore ${e.counted?.let(Fmt::dec2)} punti, sveglio ${e.awakeMs / 60_000} su ${e.ms / 60_000} min")
         val a = x.start - 30 * 60_000; val z = x.end + 20 * 60_000
         appendLine("\nora livello schermo mA mV °C contatore rete tacche sveglio%")
         val s = Analyzer.slice(store.samples(a), a, z)

@@ -15,23 +15,50 @@ data class Episode(
     val awakeMs: Long,
     val pct: Double,
     val screenOn: Boolean,
+    /** Punti persi secondo il contatore della carica, null se non è confrontabile. */
+    val counted: Double? = null,
 ) {
     enum class Kind { USE, REST, REAL, JUMP, UNCLEAR }
 
     val rate get() = pct / (max(1L, ms) / DrainStats.HOUR)
 
+    val awake get() = awakeMs * 2 >= ms
+
+    private val calm get() = tempMax - tempFrom < 20
+
     val kind get() = when {
         screenOn -> Kind.USE
         ms < 10 * 60_000 || pct < 3 || rate < 3 -> Kind.REST
-        explained != null && explained >= .6 -> Kind.REAL
-        // Il telefono non scaldava e non usciva abbastanza corrente: è sceso il numero, non la carica.
-        explained != null && explained < .35 && tempMax - tempFrom < 20 -> Kind.JUMP
+        // Il telefono non scaldava e il contatore è quasi fermo: è sceso il numero, non la carica.
+        counted != null && counted < pct * .4 && calm && !awake -> Kind.JUMP
+        counted != null && counted >= pct * .6 -> Kind.REAL
+        // Mentre dorme la corrente si legge solo ai risvegli, quando è più alta: da sola non prova un consumo.
+        awake && explained != null && explained >= .6 -> Kind.REAL
+        explained != null && explained < .35 && calm -> Kind.JUMP
         else -> Kind.UNCLEAR
     }
 
     companion object {
+        /** Quanto segna il contatore al 100%: non è per forza in mAh veri, ma basta per confrontarlo con la percentuale. */
+        fun fullCounter(s: List<Sample>): Double? {
+            val r = s.filter { it.level >= 20 && it.chargeUah > 0 }.map { it.chargeUah * 100.0 / it.level }.sorted()
+            return if (r.size < 10) null else r[r.size / 2]
+        }
+
+        /** Quando il contatore è sceso di colpo, più in fretta di quanto una batteria possa scaricarsi. */
+        fun recount(s: List<Sample>, full: Double): Long? {
+            for (i in 1 until s.size) {
+                val a = s[i - 1]; val b = s[i]
+                val dt = b.elapsed - a.elapsed
+                if (b.gap || dt <= 0 || a.chargeUah <= 0 || b.chargeUah <= 0) continue
+                val pts = (a.chargeUah - b.chargeUah) * 100 / full
+                if (pts >= 3 && pts / (dt / 60_000.0) >= 3) return b.ts
+            }
+            return null
+        }
+
         /** @param s letture dall'inizio alla fine del tratto */
-        fun of(s: List<Sample>, x: Stretch, fullMah: Double?): Episode? {
+        fun of(s: List<Sample>, x: Stretch, fullMah: Double?, fullCounter: Double? = null): Episode? {
             if (s.size < 2) return null
             var mah = 0.0; var wh = 0.0; var ms = 0L; var read = 0L; var awake = 0L
             for (i in 1 until s.size) {
@@ -49,6 +76,7 @@ data class Episode(
             return Episode(
                 ms, if (known) wh / (read / DrainStats.HOUR) else null, if (known && lost > 0) mah * ms / read / lost else null,
                 s.first().temp, s.maxOf { it.temp }, awake, x.pct, x.use == Use.ON,
+                if (fullCounter == null || s.first().chargeUah <= 0 || s.last().chargeUah <= 0) null else max(0.0, (s.first().chargeUah - s.last().chargeUah) * 100 / fullCounter),
             )
         }
     }

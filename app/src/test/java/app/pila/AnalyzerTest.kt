@@ -559,6 +559,31 @@ class AnalyzerTest {
         assertEquals(Episode.Kind.REST, Episode.of(calm, Analyzer.stretches(calm, emptyList(), 3076.0).single(), 3076.0)!!.kind)
     }
 
+    /** Letture vere di un Find X5: il contatore crolla alle 04:31, la percentuale lo raggiunge in un'ora di riposo. */
+    @Test fun `il contatore smaschera un salto`() {
+        // minuto, livello, mA, mV, temperatura, contatore, minuti sveglio dalla lettura prima
+        val rows = """
+            0 71 -2246 4073 206 812 0; 1.3 69 -926 3838 247 784 1.3; 1.9 69 -896 3886 257 768 .6; 2.7 68 -1466 3775 277 644 .8
+            3.9 68 -614 3927 292 552 1.1; 5.1 67 -246 3822 297 482 1.2; 8.3 66 -450 3941 304 466 2.6; 12.1 64 -1010 3905 307 458 3.6
+            14.3 63 -46 3995 311 456 .9; 17 60 -154 4003 311 456 .2; 21.5 57 -330 3976 313 456 .5; 31.5 50 -16 4022 313 454 .2
+            41.5 44 -126 3991 313 452 .5; 43.9 42 -806 3920 309 450 .1; 61.5 40 -664 3943 307 450 0; 68.6 39 -92 4002 311 448 .1
+        """.trim().split(";", "\n").map { r -> r.trim().split(" ").map(String::toDouble) }
+        val base = Fake(t0, 71.0, 3075.0).run(1, 1.0, false).out.first()
+        var up = 0.0
+        val s = rows.map { r ->
+            up += r[6]
+            val ms = (r[0] * 60_000).toLong()
+            base.copy(ts = t0 + ms, elapsed = base.elapsed + ms, uptime = base.uptime + (up * 60_000).toLong(), level = r[1].toInt(), currentMa = r[2].toInt(),
+                mv = r[3].toInt(), temp = r[4].toInt(), chargeUah = (r[5] * 1000).toLong(), screenOn = r[0] < 12)
+        }
+        val x = Analyzer.stretches(s, emptyList(), 3075.0).last()
+        assertEquals(64, x.fromLevel); assertEquals(39, x.toLevel)
+        val e = Episode.of(s.filter { it.ts >= x.start }, x.copy(pct = 25.0), 3075.0, 1_150_000.0)!!
+        assertEquals(Episode.Kind.JUMP, e.kind); assertEquals(.9, e.counted!!, .1)
+        assertEquals(t0 + 162_000, Episode.recount(s, 1_150_000.0))
+        assertEquals(1_150_000.0, Episode.fullCounter(List(20) { base.copy(level = 80, chargeUah = 920_000) })!!, 1.0)
+    }
+
     @Test fun `schermo acceso senza nessuna app`() {
         val m = 60_000L
         val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)
