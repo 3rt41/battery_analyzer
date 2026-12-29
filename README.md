@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3rt41/battery_analyzer/releases/latest/download/Pila.apk"><img src="https://img.shields.io/badge/Scarica_Pila-APK_per_Android-15866D?style=for-the-badge&logo=android&logoColor=white" alt="Scarica Pila, APK per Android" height="44"></a>
+  <a href="https://github.com/3rt41/battery_analyzer/raw/main/download/Pila.apk"><img src="https://img.shields.io/badge/Scarica_Pila-APK_per_Android-15866D?style=for-the-badge&logo=android&logoColor=white" alt="Scarica Pila, APK per Android" height="44"></a>
 </p>
 
 <p align="center">
   Android 8.0 o successivo · in italiano · gratis, senza pubblicità, senza Internet<br>
-  <a href="https://github.com/3rt41/battery_analyzer/releases">Tutte le versioni</a> · <a href="docs/come-misura.md">Come misura</a>
+  Versione 1.36 · <a href="docs/come-misura.md">Come misura</a>
 </p>
 
 Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono a schermo acceso e spento, quali app pesano di più e quanto è veloce la ricarica. Quando la percentuale crolla senza motivo, aiuta a capire se è consumo vero o un errore dell'indicatore.
@@ -49,7 +49,7 @@ Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono
 
 ## Installare
 
-1. Dal telefono, **[scarica Pila.apk](https://github.com/3rt41/battery_analyzer/releases/latest/download/Pila.apk)** e aprilo.
+1. Dal telefono, **[scarica Pila.apk](https://github.com/3rt41/battery_analyzer/raw/main/download/Pila.apk)** e aprilo.
 2. Se Android lo chiede, consenti l'installazione da questa origine. L'app non è sul Play Store, quindi può comparire un avviso.
 3. Apri Pila e attiva i permessi proposti: **accesso ai dati di utilizzo**, per sapere quali app pesano, e **attività in background**, per non perdere letture.
 
