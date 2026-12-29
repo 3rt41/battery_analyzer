@@ -70,7 +70,10 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
             Title("Batteria")
             Gap(4.dp)
             Fact("Stato", h.percent?.let { "$it%" } ?: "Da misurare", if (h.percent == null) "Serve una ricarica di almeno 25 punti" else null)
-            h.fullMah?.let { Fact("Capacità effettiva", "${Fmt.int(it)} mAh", h.designMah?.let { d -> "Di fabbrica: ${Fmt.int(d)} mAh" }) }
+            val full = h.fullMah
+            val design = h.designMah
+            if (full != null && design != null) CapacityBar(s.live?.level, full, design)
+            else if (full != null) Fact("Capacità effettiva", "${Fmt.int(full)} mAh")
         }
     }
     Panel {

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,13 +46,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pila.core.DayScreen
@@ -118,6 +126,48 @@ private fun Half(label: String, color: Color, ms: Long, pct: Double, rate: Doubl
         Text(Fmt.duration(ms), Modifier.padding(top = 6.dp), style = Pila.figure, color = Pila.colors.ink)
         Text("${Fmt.dec(pct)}% di batteria", style = Pila.small, color = Pila.colors.ink)
         Text(if (rate != null) "${Fmt.dec(rate)}% all'ora" else "ritmo in misura", style = Pila.small, color = Pila.colors.muted)
+    }
+}
+
+/** La batteria di fabbrica per intero: quanto c'è adesso, fin dove arriva una carica piena, e la parte persa a righe. */
+@Composable
+fun CapacityBar(level: Int?, full: Double, design: Double) {
+    val c = Pila.colors
+    val part = (full / design).toFloat().coerceIn(.05f, 1f)
+    val now = level?.let { full * it / 100 }
+    @Composable
+    fun Value(mah: Double, label: String, modifier: Modifier = Modifier, end: Boolean = false) = Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = c.ink, fontWeight = FontWeight.SemiBold)) { append("${Fmt.int(mah)} mAh") }
+            append(" $label")
+        },
+        modifier, style = Pila.small, color = c.muted, textAlign = if (end) TextAlign.End else TextAlign.Start,
+    )
+    Column(Modifier.padding(top = 10.dp)) {
+        // Sopra il segno della carica piena; se è troppo a sinistra il testo resta comunque su una riga.
+        Value(full, "effettivi", Modifier.fillMaxWidth(max(part, .6f)), end = true)
+        Canvas(
+            Modifier.padding(vertical = 8.dp).fillMaxWidth().height(44.dp)
+                .semantics { contentDescription = "Capacità effettiva ${Fmt.int(full)} mAh su ${Fmt.int(design)} di fabbrica" },
+        ) {
+            val r = CornerRadius(14.dp.toPx())
+            val x = size.width * part
+            clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r)) }) {
+                drawRect(c.raised)
+                if (now != null) drawRect(c.energy, size = Size((size.width * now / design).toFloat().coerceAtMost(x), size.height))
+                if (part < 1) clipRect(left = x) {
+                    drawRect(c.surface)
+                    var a = x - size.height
+                    while (a < size.width) { drawLine(c.muted.copy(alpha = .45f), Offset(a, size.height), Offset(a + size.height, 0f), 1.5.dp.toPx()); a += 9.dp.toPx() }
+                }
+            }
+            drawRoundRect(c.muted.copy(alpha = .5f), Offset(.75.dp.toPx(), .75.dp.toPx()), Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()), r, style = Stroke(1.5.dp.toPx()))
+            if (part < 1) drawLine(c.ink, Offset(x, -6.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
+        }
+        Row(Modifier.fillMaxWidth()) {
+            if (now != null) Value(now, "adesso", Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            Value(design, "di fabbrica")
+        }
     }
 }
 

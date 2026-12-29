@@ -216,6 +216,7 @@ class ScreenshotTest {
     }, Tab.CHARGE)
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
+    @Test fun impostazioniUsurata() = shot("5-impostazioni-usurata", state(false, false).let { it.copy(health = it.health!!.copy(percent = 64, fullMah = 3065.0, designMah = 4800.0)) }, Tab.NOW, dark = false, settings = true)
 
     private fun first(): UiState {
         val s = Fake(now, 15.0).add(true, w = 0.0).out
