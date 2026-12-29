@@ -56,6 +56,64 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
         return Story(title, text, facts, log(x, e, fullMah, service, granted))
     }
 
+    /** Le ultime due scariche per intero: tratti, app coi loro watt, traffico, e la curva di tensione e contatore punto per punto. */
+    fun discharges(fullMah: Double?): String {
+        val all = store.samples(System.currentTimeMillis() - 8 * DAY)
+        val runs = ArrayList<IntRange>()
+        var i = 0
+        while (i < all.size) {
+            if (!all[i].onBattery) { i++; continue }
+            var j = i
+            while (j < all.lastIndex && all[j + 1].onBattery) j++
+            if (all[i].level - all[j].level >= 20) runs += i..j
+            i = j + 1
+        }
+        if (runs.isEmpty()) return "Nessuna scarica di almeno 20 punti negli ultimi 8 giorni"
+        return "Pila, registro delle scariche. Capacità ${fullMah?.toInt()} mAh, contatore al 100% ${Episode.fullCounter(all.takeLast(2000))?.let { (it / 1000).toInt() }}\n\n" +
+            runs.takeLast(2).reversed().joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) }
+    }
+
+    private fun discharge(s: List<Sample>, fullMah: Double?) = buildString {
+        val a = s.first(); val z = s.last()
+        val d = Analyzer.drain(s, fullMah)
+        appendLine("== ${Fmt.dayTime(a.ts)} - ${Fmt.dayTime(z.ts)}, ${a.level}% > ${z.level}% ==")
+        appendLine("Acceso ${d.onMs / 60_000} min ${Fmt.dec(d.onPct)}%, spento ${d.offMs / 60_000} min ${Fmt.dec(d.offPct)}%, ricalcoli ${Fmt.dec(s.sumOf { it.slip })}%, vuoti ${s.count { it.gap }}")
+        val full = Episode.fullCounter(s)
+        full?.let { f -> Episode.recount(s, f) }?.let { appendLine("Contatore sceso di colpo: ${Fmt.timeSec(it)}") }
+        appendLine("\nTratti: ora uso livelli %/h W contatore °C sveglio esito")
+        Analyzer.stretches(s, emptyList(), fullMah).filter { it.end - it.start >= 3 * 60_000 || it.pct >= 1 }.forEach { x ->
+            val e = Episode.of(Analyzer.slice(s, x.start, x.end), x, fullMah, full) ?: return@forEach
+            appendLine("${Fmt.time(x.start)}-${Fmt.time(x.end)} ${x.use} ${x.fromLevel}>${x.toLevel} ${Fmt.dec(e.rate)} ${e.watts?.let(Fmt::dec2)} ${e.counted?.let(Fmt::dec)} ${e.tempFrom / 10}>${e.tempMax / 10} ${e.awakeMs / 60_000}/${e.ms / 60_000} ${e.kind}")
+        }
+        if (usage.granted()) {
+            val line = usage.timeline(a.ts, z.ts)
+            // I watt di un'app: la corrente letta mentre era davanti.
+            val mwh = HashMap<String, Double>(); val ms = HashMap<String, Long>(); val pct = HashMap<String, Double>()
+            for (k in 1 until s.size) {
+                val p = s[k - 1]; val q = s[k]
+                val dt = q.elapsed - p.elapsed
+                if (!p.screenOn || q.gap || dt <= 0) continue
+                val mid = (p.ts + q.ts) / 2
+                val pkg = line.foreground.lastOrNull { mid in it.start..it.end }?.pkg ?: "nessuna"
+                val w = (max(0, -p.currentMa).toDouble() * p.mv + max(0, -q.currentMa).toDouble() * q.mv) / 2e6
+                mwh.merge(pkg, w * dt, Double::plus); ms.merge(pkg, dt, Long::plus); pct.merge(pkg, (p.level - q.level).toDouble(), Double::plus)
+            }
+            appendLine("\nApp a schermo: minuti punti W")
+            ms.entries.filter { it.value >= 60_000 }.sortedByDescending { it.value }.take(20).forEach { (k, t) -> appendLine("$k ${t / 60_000} ${Fmt.dec(pct[k] ?: 0.0)} ${Fmt.dec2((mwh[k] ?: 0.0) / t)}") }
+            appendLine("\nServizi in primo piano: " + line.service.mapValues { (_, l) -> l.sumOf { max(0L, min(it.last, z.ts) - max(it.first, a.ts)) } / 60_000 }.filterValues { it > 0 }.entries.sortedByDescending { it.value }.take(15).joinToString { "${it.key} ${it.value} min" })
+            appendLine("Traffico: " + usage.traffic(a.ts, z.ts).filter { it.second >= 5_000_000 }.take(12).joinToString { "${it.first} ${mb(it.second)}" })
+            appendLine("Spegnimenti e avvii: " + usage.events(a.ts, min(z.ts + 6 * 3_600_000, System.currentTimeMillis())).filter { "SPEGNIMENTO" in it || "AVVIO" in it }.joinToString())
+        }
+        appendLine("\nPunto per punto: ora livello schermo mA mV °C contatore luce rete")
+        var level = -1
+        s.forEachIndexed { k, b ->
+            // Sotto il 10% serve ogni lettura al minuto: è lì che si vede se la carica era finita davvero.
+            if (b.level == level && !(b.level < 10 && k % 3 == 0) && k < s.size - 10) return@forEachIndexed
+            level = b.level
+            appendLine("${Fmt.timeSec(b.ts)} ${b.level} ${if (b.screenOn) "on" else "off"} ${b.currentMa} ${b.mv} ${b.temp / 10.0} ${b.chargeUah / 1000} ${b.brightness} ${b.net}${if (b.gap) " vuoto" else ""}")
+        }
+    }
+
     private fun mb(b: Long) = if (b >= 1_000_000_000) "${Fmt.dec(b / 1e9)} GB" else "${Fmt.dec(b / 1e6)} MB"
 
     private fun log(x: Stretch, e: Episode, fullMah: Double?, service: List<Pair<String, Long>>, granted: Boolean) = buildString {

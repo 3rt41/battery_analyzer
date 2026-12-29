@@ -108,6 +108,7 @@ fun NowScreen(s: UiState, a: Actions) {
         Title(if (s.charging) "Nell'ultima scarica" else "Dall'ultima ricarica")
         Gap(18.dp)
         ScreenSplit(r.stats)
+        if (s.slipped >= 1) Text("Altri ${Fmt.dec(s.slipped)}% per un ricalcolo del telefono, non per consumo", Modifier.padding(top = 14.dp), style = Pila.small, color = Pila.colors.muted)
     }
     if (s.timeline.size > 1) Panel {
         val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))

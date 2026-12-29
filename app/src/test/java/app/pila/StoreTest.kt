@@ -155,6 +155,8 @@ class StoreTest {
         val ops = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.app.AppOpsManager::class.java))
         ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), ctx.packageName, android.app.AppOpsManager.MODE_ALLOWED)
         val s = app.pila.data.Explainer(store, app.pila.data.UsageReader(ctx)).explain(x, 3076.0)!!
+        val whole = app.pila.data.Explainer(store, app.pila.data.UsageReader(ctx)).discharges(3076.0)
+        assertEquals(true, whole.contains("App a schermo") && whole.contains("Punto per punto"))
         assertEquals(true, s.log.contains("Eventi di Android")); assertEquals(true, s.log.lines().size > 40)
     }
 }

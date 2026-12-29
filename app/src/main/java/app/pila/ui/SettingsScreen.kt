@@ -40,7 +40,7 @@ private val COMMANDS = listOf("BATTERY_STATS", "DUMP", "PACKAGE_USAGE_STATS", "I
     .joinToString("\n") { "adb shell pm grant app.pila android.permission.$it" }
 
 @Composable
-fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, diagnostics: suspend () -> String, onClear: () -> Unit) {
+fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, diagnostics: suspend () -> String, discharges: suspend () -> String, onClear: () -> Unit) {
     val c = Pila.colors
     Panel {
         Title("Avvisi")
@@ -131,6 +131,13 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         var ask by remember { mutableStateOf(false) }
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
+        var logged by remember { mutableStateOf(false) }
+        TextButton({
+            scope.launch {
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", discharges()))
+                logged = true
+            }
+        }, Modifier.padding(top = 4.dp)) { Text(if (logged) "Copiato" else "Copia il registro delle ultime scariche", style = Pila.strong, color = c.ink) }
         var copied by remember { mutableStateOf(false) }
         TextButton({
             scope.launch {

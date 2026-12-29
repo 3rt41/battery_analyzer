@@ -42,7 +42,12 @@ data class Episode(
         /** Quanto segna il contatore al 100%: non è per forza in mAh veri, ma basta per confrontarlo con la percentuale. */
         fun fullCounter(s: List<Sample>): Double? {
             val r = s.filter { it.level >= 20 && it.chargeUah > 0 }.map { it.chargeUah * 100.0 / it.level }.sorted()
-            return if (r.size < 10) null else r[r.size / 2]
+            if (r.size < 10) return null
+            val full = r[r.size / 2]
+            // Un contatore fermo mentre la percentuale cambia non serve da confronto.
+            val levels = s.maxOf { it.level } - s.minOf { it.level }
+            val moved = s.filter { it.chargeUah > 0 }.let { l -> (l.maxOf { it.chargeUah } - l.minOf { it.chargeUah }) * 100 / full }
+            return full.takeIf { levels < 10 || moved >= levels * .5 }
         }
 
         /** Quando il contatore è sceso di colpo, più in fretta di quanto una batteria possa scaricarsi. */

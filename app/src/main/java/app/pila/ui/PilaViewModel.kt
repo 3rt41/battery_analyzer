@@ -95,6 +95,8 @@ data class UiState(
     val situations: List<Situation> = emptyList(),
     /** Da quando è stato staccato il cavo. */
     val unplugged: DrainStats? = null,
+    /** Punti scesi dal distacco per un ricalcolo del telefono: fuori dai consumi. */
+    val slipped: Double = 0.0,
     /** Le ultime 12 ore. */
     val half: Curve? = null,
     /** Il nome delle app in [days]. */
@@ -131,6 +133,11 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     /** Cosa è successo in un tratto della curva. */
     suspend fun explain(x: Stretch): Story? = withContext(Dispatchers.IO) {
         runCatching { explainer.explain(x, pila.health().run { fullMah ?: designMah }) }.onFailure { Log.e("Pila", "tratto", it) }.getOrNull()
+    }
+
+    /** Il registro delle ultime scariche, da copiare. */
+    suspend fun discharges(): String = withContext(Dispatchers.IO) {
+        runCatching { explainer.discharges(pila.health().run { fullMah ?: designMah }) }.getOrElse { Log.e("Pila", "scariche", it); "Errore: $it" }
     }
 
     suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
@@ -305,7 +312,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), half = curve(now - DAY / 2, 0), unplugged = Analyzer.unplugged(all, full),
+                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), half = curve(now - DAY / 2, 0), unplugged = Analyzer.unplugged(all, full), slipped = all.takeLastWhile { it.onBattery }.sumOf { it.slip },
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }

@@ -27,6 +27,8 @@ data class Sample(
     val net: Int = Net.UNKNOWN,
     /** Per Android il telefono è in uso, ma il suo display è spento: per esempio con Android Auto. [screenOn] è falso. */
     val dark: Boolean = false,
+    /** Punti scesi dalla lettura precedente per un ricalcolo del telefono, non per consumo: vedi [Slips]. */
+    val slip: Double = 0.0,
 ) {
     val watts get() = currentMa / 1000.0 * mv / 1000.0
     val onBattery get() = plugged == 0

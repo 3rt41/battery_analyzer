@@ -8,6 +8,8 @@ import app.pila.core.Analyzer
 import app.pila.core.CapacityMeasure
 import app.pila.core.CellScale
 import app.pila.core.DozeMark
+import app.pila.core.Episode
+import app.pila.core.Slips
 import app.pila.core.Sample
 import app.pila.core.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,7 +103,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
     }
 
     @Synchronized
-    fun samples(from: Long = 0): List<Sample> { load(); return ArrayList(Analyzer.slice(cache, from)) }
+    fun samples(from: Long = 0): List<Sample> { load(); return Slips.mark(ArrayList(Analyzer.slice(cache, from)), Episode.fullCounter(cache.takeLast(2000))) }
 
     fun addDoze(m: DozeMark) {
         helper.writableDatabase.insert("doze", null, ContentValues().apply { put("ts", m.ts); put("mode", m.mode); put("start", if (m.start) 1 else 0) })

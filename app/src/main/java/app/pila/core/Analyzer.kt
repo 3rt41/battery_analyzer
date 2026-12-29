@@ -91,6 +91,7 @@ object Analyzer {
         intervals(s) { a, b, _ ->
             if (a.onBattery) {
                 if (a.chargeUah <= 0 || b.chargeUah <= 0) return false
+                if (b.slip > 0) return false
                 levels += a.level - b.level
                 mah += (a.chargeUah - b.chargeUah) / 1000.0
             }
@@ -101,7 +102,7 @@ object Analyzer {
     }
 
     private fun drop(a: Sample, b: Sample, fullMah: Double?, counter: Boolean): Double =
-        if (counter) (a.chargeUah - b.chargeUah) / 1000.0 / fullMah!! * 100 else (a.level - b.level).toDouble()
+        if (counter) (a.chargeUah - b.chargeUah) / 1000.0 / fullMah!! * 100 else a.level - b.level - b.slip
 
     /** Quanta parte di un intervallo resta fuori da [spans]. Va interrogata in ordine di tempo. */
     private class Outside(spans: List<LongRange>) {
@@ -739,7 +740,7 @@ object Analyzer {
             if (b.gap || b.elapsed <= a.elapsed || b.ts <= a.ts) continue
             val use = if (!a.onBattery) Use.CHARGE else if (a.screenOn) Use.ON else Use.OFF
             val on = if (use == Use.ON) b.ts - a.ts else 0
-            val d = if (use == Use.CHARGE) (b.level - a.level).toDouble() else drop(a, b, fullMah, counter)
+            val d = if (use == Use.CHARGE) (b.level - a.level).toDouble() else drop(a, b, fullMah, counter) + b.slip // la curva mostra ciò che si è visto scendere
             val p = out.lastOrNull()?.takeIf { it.end == a.ts }
             if (p?.use == use) { out[out.lastIndex] = p.copy(end = b.ts, toLevel = b.level, pct = p.pct + d, onMs = p.onMs + on); continue }
             val q = out.getOrNull(out.size - 2)

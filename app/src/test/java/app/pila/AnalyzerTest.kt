@@ -3,6 +3,7 @@ package app.pila
 import app.pila.core.DayScreen
 import app.pila.core.DozeMark
 import app.pila.core.Episode
+import app.pila.core.Slips
 import app.pila.core.Intake
 import app.pila.core.Place
 import app.pila.core.Net
@@ -580,6 +581,13 @@ class AnalyzerTest {
         assertEquals(64, x.fromLevel); assertEquals(39, x.toLevel)
         val e = Episode.of(s.filter { it.ts >= x.start }, x.copy(pct = 25.0), 3075.0, 1_150_000.0)!!
         assertEquals(Episode.Kind.JUMP, e.kind); assertEquals(.9, e.counted!!, .1)
+        val marked = Slips.mark(s, 1_150_000.0)
+        assertEquals(24.0, marked.sumOf { it.slip }, 1.5)
+        assertEquals(25.0, s.filter { it.ts >= x.start }.let { it.first().level - it.last().level }.toDouble(), 0.0)
+        assertTrue(Analyzer.drain(marked, 3075.0).offPct < 2.5); assertTrue(Analyzer.drain(s, 3075.0).offPct > 24)
+        assertEquals(25.0, Analyzer.stretches(marked, emptyList(), 3075.0).last().pct, .1) // la curva non cambia
+        val night = Fake(t0, 80.0, 3075.0).run(300, 4.0, false).add(false).out
+        assertEquals(0.0, Slips.mark(night, Episode.fullCounter(night)).sumOf { it.slip }, 0.0) // un consumo vero resta tale
         assertEquals(t0 + 162_000, Episode.recount(s, 1_150_000.0))
         assertEquals(1_150_000.0, Episode.fullCounter(List(20) { base.copy(level = 80, chargeUah = 920_000) })!!, 1.0)
     }
