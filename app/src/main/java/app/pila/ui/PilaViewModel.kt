@@ -154,7 +154,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val s = pila.battery.read()?.let { pila.battery.scale().apply(it) }
             val plugged = s != null && !s.onBattery
-            val full = if (plugged) pila.battery.msToFull() else null
+            val full = if (plugged) s?.let(pila::msToFull) else null
             val offered = if (plugged) pila.battery.offeredWatts() else null
             val rising = s?.takeIf { plugged }?.let {
                 val v = _state.value

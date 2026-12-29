@@ -226,7 +226,7 @@ class MonitorService : Service() {
         shownLevel = if (s.onBattery) s.level else -1
         val (title, text) = if (!s.onBattery) {
             val w = levelW ?: maxOf(0.0, s.watts)
-            val left = app.battery.msToFull()?.let { "piena tra ${Fmt.duration(it)}" }
+            val left = app.msToFull(s)?.let { "piena tra ${Fmt.duration(it)}" }
             if (s.level >= 100) "100%" to "Carica completa"
             else "${LiveLevel.of(app.store.samples(s.ts - 3 * 3_600_000L), full())?.let { Fmt.dec2(it.percent) } ?: s.level}%, in carica a ${Fmt.watts(w)} W" to
                 listOfNotNull(Fmt.chargeSpeed(w), left, "${Fmt.dec(s.temp / 10.0)} °C").joinToString(" · ")

@@ -2,6 +2,7 @@ package app.pila
 
 import app.pila.core.DayScreen
 import app.pila.core.DozeMark
+import app.pila.core.ChargeForecast
 import app.pila.core.Episode
 import app.pila.core.Slips
 import app.pila.core.Intake
@@ -590,6 +591,24 @@ class AnalyzerTest {
         assertEquals(0.0, Slips.mark(night, Episode.fullCounter(night)).sumOf { it.slip }, 0.0) // un consumo vero resta tale
         assertEquals(t0 + 162_000, Episode.recount(s, 1_150_000.0))
         assertEquals(1_150_000.0, Episode.fullCounter(List(20) { base.copy(level = 80, chargeUah = 920_000) })!!, 1.0)
+    }
+
+    @Test fun `quanto manca al cento`() {
+        fun charge(f: Fake, slow: Double, upTo: Double = 100.0) {
+            while (f.level < upTo) f.run(1, (if (f.level < 80) 120.0 else 40.0) / slow, false, plugged = 1)
+        }
+        val f = Fake(t0, 20.0)
+        repeat(3) { charge(f, 1.0); f.run(5, .1, false, plugged = 1); f.level = 100.0; f.run(600, 8.0, false) }
+        val typical = ChargeForecast.typical(f.out)
+        for (slow in listOf(1.0, 2.0)) {
+            val g = Fake(t0 + 10 * 86_400_000L, 20.0)
+            charge(g, slow, 50.0)
+            // Da 50 a 80 a due punti al minuto, da 80 a 100 a due terzi: 15 + 30 minuti.
+            assertEquals(45.0 * slow, ChargeForecast.toFull(typical, g.add(false, plugged = 1).out)!! / 60_000.0, 4.0 * slow)
+        }
+        val start = Fake(t0 + 10 * 86_400_000L, 20.0).run(1, 120.0, false, plugged = 1).add(false, plugged = 1).out
+        assertEquals(null, ChargeForecast.toFull(typical, start)) // troppo presto
+        assertEquals(null, ChargeForecast.toFull(emptyMap(), f.out.takeWhile { !it.onBattery }.take(20))) // mai visto una ricarica
     }
 
     @Test fun `schermo acceso senza nessuna app`() {

@@ -5,8 +5,10 @@ import android.os.Process
 import android.os.SystemClock
 import app.pila.core.Analyzer
 import app.pila.core.Cells
+import app.pila.core.ChargeForecast
 import app.pila.core.Health
 import app.pila.core.OwnCost
+import app.pila.core.Sample
 import app.pila.data.BatteryReader
 import app.pila.data.Prefs
 import app.pila.data.Store
@@ -65,6 +67,18 @@ class PilaApp : Application() {
         val lit = Analyzer.without(Analyzer.screen(Analyzer.screenSpans(s), t.screen, t.screenFrom, t.unsure), Analyzer.dark(s))
         val apps = Analyzer.screenByDay(lit, end - 1, 1, apps = t.foreground).single().apps
         if (apps.isNotEmpty()) prefs.appDays = saved.filterKeys { it > now - 9 * 86_400_000L } + (day to apps)
+    }
+
+    private var typical: Pair<Long, Map<Int, Double>>? = null
+
+    /** Quanto manca al 100%, dalle ricariche fatte su questo telefono; finché non bastano, la stima di Android. */
+    @Synchronized
+    fun msToFull(now: Sample): Long? {
+        val run = store.samples(now.ts - 12 * 3_600_000L).filter { it.elapsed < now.elapsed }.takeLastWhile { !it.onBattery } + now
+        // Le ricariche passate non cambiano durante questa: si leggono una volta sola.
+        val past = typical?.takeIf { it.first == run.first().ts }?.second
+            ?: ChargeForecast.typical(store.samples(now.ts - 30 * 86_400_000L).filter { it.ts < run.first().ts }).also { typical = run.first().ts to it }
+        return ChargeForecast.toFull(past, run) ?: battery.msToFull()
     }
 
     fun health(): Health {

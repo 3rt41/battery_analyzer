@@ -158,7 +158,7 @@ private fun outlook(s: UiState): String {
     val live = s.live!!
     if (s.charging) return when {
         live.level >= 100 -> "Puoi staccare il caricatore"
-        s.msToFull != null -> "Piena tra ${Fmt.duration(s.msToFull)}" + (s.rising?.takeIf { it.perMinute > 0 }?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
+        s.msToFull != null -> "Al 100% tra ${Fmt.duration(s.msToFull)}" + (s.rising?.takeIf { it.perMinute > 0 }?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
         s.rising != null && s.rising.perMinute > 0 -> "+${Fmt.dec2(s.rising.perMinute)}% al minuto"
         else -> "Ricarica ${Fmt.chargeSpeed(s.chargeW).lowercase()}"
     }
@@ -407,9 +407,18 @@ fun ChargeScreen(s: UiState) {
 
     if (s.charging) Panel {
         val cents = livePercent(live.level, s.rising)
+        when {
+            live.level >= 100 -> Title("Carica completa", "Puoi staccare il caricatore")
+            s.msToFull != null -> {
+                Text("Al 100% tra", style = Pila.body, color = c.muted)
+                Text(Fmt.duration(s.msToFull), style = Pila.screen, color = c.energy)
+                Text("Verso le ${Fmt.time(s.now + s.msToFull)}, a questo ritmo", style = Pila.small, color = c.muted)
+            }
+            else -> Title("Al 100% tra: in stima", "Servono un paio di minuti di ricarica")
+        }
+        Gap(10.dp)
         if (live.level < 100) Fact("Potenza", "${Fmt.watts(s.chargeW)} W", Fmt.chargeSpeed(s.chargeW))
         Fact("Livello", "${cents / 100},${(cents % 100).toString().padStart(2, '0')}%")
-        Fact("Piena tra", s.msToFull?.let(Fmt::duration) ?: if (live.level >= 100) "Già piena" else "In stima")
         if (cur != null) Fact("Aggiunti finora", "${live.level - cur.fromLevel}% in ${Fmt.duration(s.now - cur.start)}")
         LevelRow(s.check)
         Fact("Temperatura", "${Fmt.dec(live.temp / 10.0)} °C")
