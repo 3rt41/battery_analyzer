@@ -85,7 +85,7 @@ class Actions(
 @Composable
 fun NowScreen(s: UiState, a: Actions) {
     val live = s.live ?: return
-    Vessel(live.level, s.charging, Modifier.height(300.dp)) {
+    Vessel(live.level, s.charging, Modifier.height(if (s.charging) 300.dp else 340.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Text(
                 when {
@@ -101,6 +101,13 @@ fun NowScreen(s: UiState, a: Actions) {
         Spacer(Modifier.weight(1f))
         if (s.charging) Percent(live.level, s.rising) else Text("${live.level}%", style = Pila.hero, color = Color.White)
         Text(outlook(s), style = Pila.body, color = Color.White)
+        if (!s.charging) {
+            val (on, off) = Analyzer.hoursByScreen(live.level, s.onRate, s.offRate, s.mixedRate)
+            if (on != null || off != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Left("A schermo acceso", on, Modifier.weight(1f))
+                Left("A schermo spento", off, Modifier.weight(1f))
+            }
+        }
     }
     Setup(s, a)
     val r = s.current ?: return
@@ -124,6 +131,12 @@ fun NowScreen(s: UiState, a: Actions) {
 }
 
 private const val HOUR = 3_600_000L
+
+@Composable
+private fun Left(label: String, hours: Double?, modifier: Modifier) = Column(modifier) {
+    Text(label, style = Pila.small, color = Color.White.copy(alpha = .8f))
+    Text(hours?.let(Fmt::roughly) ?: "In misura", style = Pila.strong, color = Color.White)
+}
 
 /** La percentuale con due decimali, che scorre da sola tra una lettura e l'altra. */
 @Composable

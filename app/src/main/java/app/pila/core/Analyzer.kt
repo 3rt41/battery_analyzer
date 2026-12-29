@@ -336,6 +336,12 @@ object Analyzer {
     /** Ore di autonomia residua: mix reale, solo schermo acceso, solo standby. */
     fun hoursLeft(level: Int, rate: Double?): Double? = rate?.takeIf { it > 0.05 }?.let { level / it }
 
+    /** Ore rimaste a schermo sempre acceso e sempre spento. L'uso misto, se noto, sta sempre nel mezzo: i ritmi possono venire da periodi diversi. */
+    fun hoursByScreen(level: Int, onRate: Double?, offRate: Double?, mixedRate: Double?): Pair<Double?, Double?> {
+        val mixed = hoursLeft(level, mixedRate)
+        return hoursLeft(level, onRate)?.let { min(it, mixed ?: it) } to hoursLeft(level, offRate)?.let { max(it, mixed ?: it) }
+    }
+
     fun sessions(s: List<Sample>): List<ChargeSession> {
         val out = ArrayList<ChargeSession>()
         var i = 0

@@ -8,7 +8,7 @@
 
 <p align="center">
   Android 8.0 o successivo · in italiano · gratis, senza pubblicità, senza Internet<br>
-  Versione 1.36 · <a href="docs/come-misura.md">Come misura</a>
+  Versione 1.37 · <a href="docs/come-misura.md">Come misura</a>
 </p>
 
 Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono a schermo acceso e spento, quali app pesano di più e quanto è veloce la ricarica. Quando la percentuale crolla senza motivo, aiuta a capire se è consumo vero o un errore dell'indicatore.
@@ -22,7 +22,7 @@ Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono
     <td width="33%"><img src="docs/ricarica.png" alt="Schermata Ricarica, con tempo al 100% e watt"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Ora</b><br>Livello, autonomia, watt e tempo a schermo acceso e spento dall'ultima ricarica.</td>
+    <td valign="top"><b>Ora</b><br>Livello, watt, autonomia a schermo acceso, spento e in uso misto, e tempo a schermo acceso e spento dall'ultima ricarica.</td>
     <td valign="top"><b>Cosa è successo</b><br>Tocca un tratto della curva: watt, temperatura, app attive e traffico di quel momento.</td>
     <td valign="top"><b>Ricarica</b><br>Quanto manca al 100%, a che ora ci arriva, watt in tempo reale, picco e storico.</td>
   </tr>

@@ -324,8 +324,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 now = now, access = access, period = p, current = current, selected = selected,
                 mixedRate = current.stats.mixedRate ?: usual.mixedRate,
-                onRate = current.stats.onRate ?: usual.onRate,
-                offRate = current.stats.offRate ?: usual.offRate,
+                onRate = current.stats.takeIf { x -> x.onReady }?.onRate ?: usual.onRate,
+                offRate = current.stats.takeIf { x -> x.offReady }?.offRate ?: usual.offRate,
                 timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),

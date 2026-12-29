@@ -593,6 +593,14 @@ class AnalyzerTest {
         assertEquals(1_150_000.0, Episode.fullCounter(List(20) { base.copy(level = 80, chargeUah = 920_000) })!!, 1.0)
     }
 
+    @Test fun `quanto dura a schermo acceso e spento`() {
+        val (on, off) = Analyzer.hoursByScreen(50, 20.0, 1.0, 5.0)
+        assertEquals(2.5, on!!, .01); assertEquals(50.0, off!!, .01)
+        // L'uso misto di oggi è più pesante del solito: lo schermo acceso non può durare di più.
+        assertEquals(2.0, Analyzer.hoursByScreen(50, 20.0, null, 25.0).first!!, .01)
+        assertEquals(null, Analyzer.hoursByScreen(50, null, 0.0, 5.0).second)
+    }
+
     @Test fun `quanto manca al cento`() {
         fun charge(f: Fake, slow: Double, upTo: Double = 100.0) {
             while (f.level < upTo) f.run(1, (if (f.level < 80) 120.0 else 40.0) / slow, false, plugged = 1)
