@@ -52,6 +52,9 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
 
     private fun intent(): Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
 
+    /** Il risparmio energetico di Android, acceso a mano o da solo sotto una certa percentuale. */
+    fun saver(): Boolean = pm.isPowerSaveMode
+
     /** 0 = sveglio, 1 = doze leggero (visibile da Android 13), 2 = profondo. */
     fun dozeMode(): Int = when {
         pm.isDeviceIdleMode -> 2
@@ -103,6 +106,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
             gap = gap,
             net = net(),
             dark = screen == Screen.DARK,
+            saver = saver(),
         )
     }
 

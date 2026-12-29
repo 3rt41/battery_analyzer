@@ -78,6 +78,7 @@ class MonitorService : Service() {
                 Intent.ACTION_BATTERY_CHANGED -> if (worth(i)) record(screen(), force = false)
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED, LIGHT_DOZE -> doze(start = false)
                 NETWORK -> if (app.battery.net() != last?.net) record(screen(), force = true)
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> if (app.battery.saver() != last?.saver) record(screen(), force = true)
                 else -> record(screen(), force = false)
             }
         }
@@ -139,7 +140,7 @@ class MonitorService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED); addAction(LIGHT_DOZE)
-            addAction(NETWORK)
+            addAction(NETWORK); addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(this, receiver, f, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
     }

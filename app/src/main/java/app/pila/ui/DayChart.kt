@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +75,8 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     // Oltre le 24 ore la stessa ora torna più volte: serve anche il giorno.
     val days = to - from > 25 * 3_600_000L
     val nets = remember(samples) { Analyzer.nets(samples) }
+    val savers = remember(samples) { Analyzer.savers(samples) }
+    val leaf = rememberVectorPainter(Icons.Rounded.Eco)
     val sel = stretches.firstOrNull { it.start == picked }
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
@@ -118,6 +126,19 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 val t = measurer.measure("$v%", axis)
                 drawText(t, topLeft = Offset(0f, y(v) - t.size.height / 2))
             }
+            // Il risparmio energetico è una fascia dietro la curva, con la fogliolina dove la curva non passa.
+            for (r in savers) {
+                val a = max(left, x(r.first)); val z = min(size.width, x(r.last))
+                if (z <= a) continue
+                drawRect(c.energy.copy(alpha = .16f), Offset(a, y(100)), Size(z - a, y(0) - y(100)))
+                drawRect(c.energy, Offset(a, y(100)), Size(z - a, 2.dp.toPx()))
+                val side = 18.dp.toPx()
+                if (z - a < side / 2) continue
+                val high = samples.any { it.ts in r && it.level > 78 }
+                translate(((a + z - side) / 2).coerceIn(left, size.width - side), if (high) y(40) else y(100) + 7.dp.toPx()) {
+                    with(leaf) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.energy)) }
+                }
+            }
             fun all(alpha: Float) {
                 curve(samples, ::x, ::y) { use, area, line ->
                     val k = color(use, c)
@@ -161,6 +182,10 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             Key(c.off, "Schermo spento")
             if (rests.isNotEmpty()) Key(c.off.copy(alpha = DOZE_FILL), "Doze")
             if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
+            if (savers.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Eco, null, Modifier.size(16.dp), tint = c.energy)
+                Text("Risparmio energetico", style = Pila.small, color = c.muted)
+            }
         }
         if (nets.isNotEmpty()) {
             Text("Rete, nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)

@@ -49,6 +49,8 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             fun net(p: Place) = when (p) { Place.WIFI -> "Wi-Fi"; Place.WEAK -> "Dati, segnale scarso o assente"; Place.OFFLINE -> "Senza rete"; else -> "Dati mobili" }
             if (nets.size == 1) add(Triple("Rete", if (nets[0].first == Place.WEAK) "Dati, segnale scarso" else net(nets[0].first), null))
             else if (nets.isNotEmpty()) add(Triple("Rete", "Mista", nets.joinToString { "${net(it.first)} ${Fmt.duration(it.second)}" }))
+            val saver = Analyzer.savers(near.filter { it.ts >= x.start }).sumOf { it.last - it.first }
+            if (saver >= 60_000) add(Triple("Risparmio energetico", if (saver >= e.ms * .95) "Acceso" else "Acceso per ${Fmt.duration(saver)}", null))
             if (!e.screenOn) {
                 add(Triple("Processore sveglio", "${Fmt.duration(e.awakeMs)} su ${Fmt.duration(e.ms)}", null))
                 opened?.let { add(Triple("Ultima app aperta", usage.label(it.pkg), "Alle ${Fmt.time(it.start)}")) }
@@ -109,13 +111,13 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             appendLine("Traffico: " + usage.traffic(a.ts, z.ts).filter { it.second >= 5_000_000 }.take(12).joinToString { "${it.first} ${mb(it.second)}" })
             appendLine("Spegnimenti e avvii: " + usage.events(a.ts, min(z.ts + 6 * 3_600_000, System.currentTimeMillis())).filter { "SPEGNIMENTO" in it || "AVVIO" in it }.joinToString())
         }
-        appendLine("\nPunto per punto: ora livello schermo mA mV °C contatore luce rete")
+        appendLine("\nPunto per punto: ora livello schermo mA mV °C contatore luce rete, eco = risparmio energetico")
         var level = -1
         s.forEachIndexed { k, b ->
             // Sotto il 10% serve ogni lettura al minuto: è lì che si vede se la carica era finita davvero.
             if (b.level == level && !(b.level < 10 && k % 3 == 0) && k < s.size - 10) return@forEachIndexed
             level = b.level
-            appendLine("${Fmt.timeSec(b.ts)} ${b.level} ${if (b.screenOn) "on" else "off"} ${b.currentMa} ${b.mv} ${b.temp / 10.0} ${b.chargeUah / 1000} ${b.brightness} ${b.net}${if (b.gap) " vuoto" else ""}")
+            appendLine("${Fmt.timeSec(b.ts)} ${b.level} ${if (b.screenOn) "on" else "off"} ${b.currentMa} ${b.mv} ${b.temp / 10.0} ${b.chargeUah / 1000} ${b.brightness} ${b.net}${if (b.saver) " eco" else ""}${if (b.gap) " vuoto" else ""}")
         }
     }
 

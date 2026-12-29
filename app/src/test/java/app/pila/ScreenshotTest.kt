@@ -50,7 +50,7 @@ class ScreenshotTest {
     }
 
     /** Fuori casa dalle 9 alle 17, con un'ora di segnale scarso. */
-    private fun net(x: Sample) = ((now - x.ts) / 600_000.0).let { t -> x.copy(net = if (t in 10.0..58.0) 2 else 1, signal = if (t in 30.0..38.0) 1 else 3) }
+    private fun net(x: Sample) = ((now - x.ts) / 600_000.0).let { t -> x.copy(net = if (t in 10.0..58.0) 2 else 1, signal = if (t in 30.0..38.0) 1 else 3, saver = x.onBattery && x.level <= 30) }
 
     private fun state(bad: Boolean, charging: Boolean): UiState {
         val off = if (bad) 4.1 else 0.6

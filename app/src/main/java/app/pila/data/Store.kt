@@ -21,14 +21,14 @@ import kotlinx.coroutines.flow.update
  * Chiamare fuori dal thread principale.
  */
 class Store(context: Context, private val prefs: Prefs, private val scale: () -> CellScale) {
-    private val helper = object : SQLiteOpenHelper(context, "pila.db", null, 4) {
+    private val helper = object : SQLiteOpenHelper(context, "pila.db", null, 5) {
         // Ogni lettura è una scrittura: così non costringe la memoria a sincronizzarsi ogni volta.
         init { setWriteAheadLoggingEnabled(true) }
 
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE sample(ts INTEGER NOT NULL, elapsed INTEGER, uptime INTEGER, level INTEGER, charge INTEGER, " +
-                    "ma INTEGER, mv INTEGER, temp INTEGER, plugged INTEGER, screen INTEGER, bright INTEGER, sig INTEGER, gap INTEGER, net INTEGER DEFAULT 0)",
+                    "ma INTEGER, mv INTEGER, temp INTEGER, plugged INTEGER, screen INTEGER, bright INTEGER, sig INTEGER, gap INTEGER, net INTEGER DEFAULT 0, saver INTEGER DEFAULT 0)",
             )
             db.execSQL("CREATE INDEX sample_ts ON sample(ts)")
             db.execSQL(MEASURE)
@@ -44,7 +44,8 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
                 db.execSQL(MEASURE)
             }
             if (old < 3) db.execSQL(DOZE)
-            db.execSQL("ALTER TABLE sample ADD COLUMN net INTEGER DEFAULT 0")
+            if (old < 4) db.execSQL("ALTER TABLE sample ADD COLUMN net INTEGER DEFAULT 0")
+            db.execSQL("ALTER TABLE sample ADD COLUMN saver INTEGER DEFAULT 0")
         }
     }
 
@@ -69,12 +70,13 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         db.delete("sample", "ts < ?", old)
         db.delete("doze", "ts < ?", old)
         db.rawQuery(
-            "SELECT ts,elapsed,uptime,level,charge,ma,mv,temp,plugged,screen,bright,sig,gap,net FROM sample ORDER BY rowid", null,
+            "SELECT ts,elapsed,uptime,level,charge,ma,mv,temp,plugged,screen,bright,sig,gap,net,saver FROM sample ORDER BY rowid", null,
         ).use { c ->
             while (c.moveToNext()) {
                 val s = Sample(
                     c.getLong(0), c.getLong(1), c.getLong(2), c.getInt(3), c.getLong(4), c.getInt(5), c.getInt(6),
                     c.getInt(7), c.getInt(8), c.getInt(9) == 1, c.getInt(10), c.getInt(11), c.getInt(12) == 1, c.getInt(13), c.getInt(9) == Screen.DARK,
+                    saver = c.getInt(14) == 1,
                 ).let(applied::apply)
                 append(s)
             }
@@ -91,7 +93,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
             put("ts", s.ts); put("elapsed", s.elapsed); put("uptime", s.uptime); put("level", s.level)
             put("charge", s.chargeUah); put("ma", s.currentMa); put("mv", s.mv); put("temp", s.temp)
             put("plugged", s.plugged); put("screen", if (s.screenOn) Screen.ON else if (s.dark) Screen.DARK else Screen.OFF); put("bright", s.brightness)
-            put("sig", s.signal); put("gap", if (s.gap) 1 else 0); put("net", s.net)
+            put("sig", s.signal); put("gap", if (s.gap) 1 else 0); put("net", s.net); put("saver", if (s.saver) 1 else 0)
         })
         _version.update { it + 1 }
     }

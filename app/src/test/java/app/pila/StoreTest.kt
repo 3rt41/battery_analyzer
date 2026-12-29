@@ -65,6 +65,22 @@ class StoreTest {
         store.clear(); assertEquals(0, store.doze().size)
     }
 
+    @Test fun `il passaggio dalla 1_39 conserva le letture`() {
+        val f = ctx.getDatabasePath("pila.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(f, null).use { db ->
+            db.execSQL("CREATE TABLE sample(ts INTEGER NOT NULL, elapsed INTEGER, uptime INTEGER, level INTEGER, charge INTEGER, ma INTEGER, mv INTEGER, temp INTEGER, plugged INTEGER, screen INTEGER, bright INTEGER, sig INTEGER, gap INTEGER, net INTEGER DEFAULT 0)")
+            db.execSQL("CREATE TABLE measure(start INTEGER PRIMARY KEY, points INTEGER, counter REAL, current REAL)")
+            db.execSQL("CREATE TABLE doze(ts INTEGER NOT NULL, mode INTEGER, start INTEGER)")
+            db.execSQL("INSERT INTO sample VALUES($now,1,1,50,2976000,-800,3900,300,0,1,40,3,0,2)")
+            db.version = 4
+        }
+        val store = Store(ctx, Prefs(ctx)) { CellScale() }
+        val s = store.samples().single()
+        assertEquals(-800, s.currentMa); assertEquals(2, s.net); assertEquals(false, s.saver)
+        store.add(s.copy(ts = now + 1, elapsed = 2, saver = true))
+        assertEquals(listOf(false, true), Store(ctx, Prefs(ctx)) { CellScale() }.samples().map { it.saver })
+    }
+
     @Test fun `la copia in memoria è uguale allo storico riparato`() {
         val raw = Fake(now - 90 * 60_000, 80.0).run(5, 10.0, true).also { it.ts += 30 * 60_000 }.run(3, 1.0, false).run(4, 9.0, true).out
         val store = Store(ctx, Prefs(ctx)) { CellScale() }

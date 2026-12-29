@@ -724,6 +724,16 @@ object Analyzer {
         return Place.entries.map { Situation(it, onMs[it.ordinal], on[it.ordinal], offMs[it.ordinal], off[it.ordinal]) }
     }
 
+    /** I periodi col risparmio energetico acceso. */
+    fun savers(s: List<Sample>): List<LongRange> {
+        val out = ArrayList<LongRange>()
+        intervals(s) { a, b, _ ->
+            if (!a.saver || b.ts <= a.ts) return@intervals
+            if (out.lastOrNull()?.last == a.ts) out[out.lastIndex] = out.last().first..b.ts else out += a.ts..b.ts
+        }
+        return out
+    }
+
     /** Con che rete si era, momento per momento. [Place.WEAK] comprende il segnale assente, [Place.MOBILE] è il resto dei dati mobili. */
     fun nets(s: List<Sample>): List<NetSpan> {
         val out = ArrayList<NetSpan>()

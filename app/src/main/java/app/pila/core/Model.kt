@@ -29,6 +29,8 @@ data class Sample(
     val dark: Boolean = false,
     /** Punti scesi dalla lettura precedente per un ricalcolo del telefono, non per consumo: vedi [Slips]. */
     val slip: Double = 0.0,
+    /** Il risparmio energetico di Android era acceso. */
+    val saver: Boolean = false,
 ) {
     val watts get() = currentMa / 1000.0 * mv / 1000.0
     val onBattery get() = plugged == 0

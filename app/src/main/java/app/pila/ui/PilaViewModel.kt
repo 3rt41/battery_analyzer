@@ -148,6 +148,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val cost = pila.ownCost()
         pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check) +
             screens(all, System.currentTimeMillis(), pila.usage.granted()).second +
+            "Risparmio energetico: ${if (pila.battery.saver()) "acceso" else "spento"}, letture col risparmio ${all.count { it.saver }}\n" +
             "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.size} letture, ${pila.store.doze().size} passaggi di doze\n"
     }
 

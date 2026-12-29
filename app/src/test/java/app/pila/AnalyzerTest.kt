@@ -601,6 +601,12 @@ class AnalyzerTest {
         assertEquals(20.0, d.onRate!!, .5)
     }
 
+    @Test fun `le fasce del risparmio energetico`() {
+        val f = Fake(t0, 90.0).run(40, 5.0, true).add(true).out
+        assertEquals(emptyList<Any>(), Analyzer.savers(f))
+        assertEquals(listOf(f[5].ts..f[12].ts, f[30].ts..f.last().ts), Analyzer.savers(f.mapIndexed { i, x -> x.copy(saver = i in 5..11 || i >= 30) }))
+    }
+
     @Test fun `le fasce di rete`() {
         val f = Fake(t0, 90.0).run(40, 5.0, true).add(true)
         val s = f.out.mapIndexed { i, x -> x.copy(net = if (i < 10) 1 else if (i < 30) 2 else 3, signal = if (i in 20 until 25) 1 else 4) }
