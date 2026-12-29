@@ -32,10 +32,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import android.util.Log
 
 enum class Period(val label: String) { SINCE_CHARGE("Ultima scarica"), DAY("24 ore"), WEEK("7 giorni") }
@@ -162,12 +164,31 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 LiveLevel.of(past + s, v.health?.fullMah ?: v.facts?.designMah)
             }
             _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, offeredW = offered, rising = rising) }
-            delay(if (plugged) 1500 else 5000)
+            // A batteria si rilegge di rado: ogni lettura ridisegna la schermata. Se cambia qualcosa lo dice il monitoraggio.
+            if (plugged) delay(3000) else pila.store.version.value.let { v -> withTimeoutOrNull(30_000) { pila.store.version.first { it != v } } }
         }
     }
 
+    private var analyzed: Triple<Period, Int, Boolean?>? = null
+    private var analyzedAt = 0L
+
+    /** Tornando nell'app si rifanno i conti solo se intanto è cambiato un permesso. */
+    fun resumed() {
+        if (analyzed != null && _state.value.access != access()) refresh()
+    }
+
+    private fun access() = Access(
+        pila.usage.granted(), pila.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pila.packageName),
+        pila.usage.preciseGranted(),
+    )
+
     suspend fun analysis() = withContext(Dispatchers.Default) {
-        combine(pila.store.version, period, refresh) { _, p, _ -> p }.conflate().collect { p ->
+        combine(pila.store.version, period, refresh) { _, p, r -> Triple(p, r, pila.store.last()?.onBattery) }.collectLatest { key ->
+            val p = key.first
+            // Le nuove letture possono aspettare il minuto; una scelta dell'utente o il cavo no.
+            if (key == analyzed) delay(analyzedAt + 60_000 - SystemClock.elapsedRealtime())
+            analyzed = key
+            analyzedAt = SystemClock.elapsedRealtime()
             try {
                 analyze(p)
             } catch (e: CancellationException) {
@@ -298,10 +319,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val plugged = all.lastOrNull()?.onBattery == false
         val checked = if (plugged) LevelCheck.lastCharge(all)
         else sessions.firstOrNull { it.gained >= 5 }?.let { Analyzer.slice(all, it.start, it.end) }.orEmpty()
-        val access = Access(
-            usage, pila.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(pila.packageName),
-            pila.usage.preciseGranted(),
-        )
+        val access = access()
         _state.update {
             it.copy(
                 now = now, access = access, period = p, current = current, selected = selected,

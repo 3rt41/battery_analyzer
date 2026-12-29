@@ -42,14 +42,15 @@ private val BUBBLES = listOf(
     Bubble(.71f, 3f, 5.0f, .65f), Bubble(.82f, 5.5f, 7.4f, .05f), Bubble(.93f, 2.5f, 4.9f, .45f),
 )
 
-private const val LIVELY = 7f
-private const val CALMING = 4f
+private const val LIVELY = 4f
+private const val CALMING = 3f
 
 /** La batteria: il pannello si riempie, con un'onda lenta e qualche bollicina durante la ricarica. */
 @Composable
 fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     // Alla prima apertura il livello sale dal basso; dopo segue solo i cambi veri.
     var shown by rememberSaveable { mutableStateOf(false) }
+    val first = remember { !shown }
     val fill = remember { Animatable(if (shown) level / 100f else 0f) }
     LaunchedEffect(level) {
         shown = true
@@ -58,12 +59,13 @@ fun Vessel(level: Int, charging: Boolean, modifier: Modifier = Modifier, content
     // Letto solo in disegno: a ogni fotogramma non si ricompone nulla.
     val time = remember { mutableFloatStateOf(0f) }
     var taps by remember { mutableIntStateOf(0) }
-    // Disegnare senza sosta tiene sveglio il processore: a batteria l'onda si calma da sola e riparte se la tocchi.
-    LaunchedEffect(charging, level, taps) {
+    // Disegnare costa batteria: senza cavo l'onda si muove pochi secondi, solo all'apertura dell'app o se la tocchi.
+    LaunchedEffect(charging, taps) {
+        if (!charging && !first && taps == 0) return@LaunchedEffect
         var last = withFrameNanos { it }
         var ran = 0f
         while (charging || ran < LIVELY) {
-            if (charging) delay(26) // circa 30 fotogrammi al secondo
+            delay(26) // circa 30 fotogrammi al secondo
             val now = withFrameNanos { it }
             val dt = min(.1f, (now - last) / 1e9f)
             last = now

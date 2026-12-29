@@ -62,6 +62,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         val wanted = scale()
         if (loaded && wanted == applied) return
         cache.clear()
+        fullAge = 0
         applied = wanted
         val db = helper.writableDatabase
         val old = arrayOf((System.currentTimeMillis() - KEEP_MS).toString())
@@ -102,8 +103,17 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         cache += s
     }
 
+    private var full: Double? = null
+    private var fullAge = 0
+
+    /** Cambia piano: si ricalcola una volta ogni tanto, non a ogni lettura. */
+    private fun reference(): Double? {
+        if (fullAge-- <= 0) { full = Episode.fullCounter(cache.takeLast(2000)); fullAge = 200 }
+        return full
+    }
+
     @Synchronized
-    fun samples(from: Long = 0): List<Sample> { load(); return Slips.mark(ArrayList(Analyzer.slice(cache, from)), Episode.fullCounter(cache.takeLast(2000))) }
+    fun samples(from: Long = 0): List<Sample> { load(); return Slips.mark(ArrayList(Analyzer.slice(cache, from)), reference()) }
 
     fun addDoze(m: DozeMark) {
         helper.writableDatabase.insert("doze", null, ContentValues().apply { put("ts", m.ts); put("mode", m.mode); put("start", if (m.start) 1 else 0) })
@@ -138,6 +148,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
     fun clear() {
         helper.writableDatabase.apply { delete("sample", null, null); delete("measure", null, null); delete("doze", null, null) }
         cache.clear()
+        fullAge = 0
         loaded = true
         _version.update { it + 1 }
     }

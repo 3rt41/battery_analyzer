@@ -152,6 +152,7 @@ class ScreenshotTest {
         val rests = listOf(Rest(now - 51 * h, now - 46 * h, 5 * h, 0, 3.0))
         shot("1-ora-dalla-carica", s.copy(sinceFull = Curve(f.out.first().ts, 97, f.out, Analyzer.stretches(f.out, rests, 4700.0), rests)), Tab.NOW)
         rule.onNodeWithText("Dal 97%, ven 18 dic, 13:40").assertExists()
+        rule.mainClock.autoAdvance = true // a batteria l'onda si ferma da sola
         for (k in listOf("24 ore", "12 ore")) {
             rule.onNodeWithText(k).performClick()
             rule.mainClock.advanceTimeBy(500)

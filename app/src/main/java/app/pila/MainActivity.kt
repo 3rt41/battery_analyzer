@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity() {
                 launch { vm.analysis() }
             }
         }
+        // Numeri e testo non hanno bisogno di 120 immagini al secondo.
+        window.attributes = window.attributes.apply { preferredRefreshRate = 60f }
         setContent {
             PilaTheme {
                 val s by vm.state.collectAsStateWithLifecycle()
@@ -58,7 +60,7 @@ class MainActivity : ComponentActivity() {
                 val actions = Actions(::grantUsage, ::allowBackground, ::openApp, vm::select, { settings = true }, vm::normal, vm::explain)
                 Shell(s, tab, settings, { tab = it }, { settings = it }, actions) {
                     SettingsScreen(s, pila.prefs, actions, vm::refresh, vm::diagnostics, vm::discharges) {
-                        lifecycleScope.launch(Dispatchers.IO) { pila.store.clear() }
+                        lifecycleScope.launch(Dispatchers.IO) { pila.store.clear(); vm.refresh() }
                     }
                 }
             }
@@ -78,7 +80,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        vm.refresh() // si torna qui dalle impostazioni di sistema: i permessi possono essere cambiati
+        vm.resumed() // si torna qui dalle impostazioni di sistema: i permessi possono essere cambiati
     }
 
     private fun open(vararg intents: Intent) {
