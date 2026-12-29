@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.os.Process
 import app.pila.core.BackgroundUse
 import app.pila.core.Busy
+import app.pila.core.Fmt
 import app.pila.core.Span
 import java.util.concurrent.TimeUnit
 
@@ -141,6 +142,47 @@ class UsageReader(private val ctx: Context) {
             .filter { it.pkg in service || it.bytes >= 5_000_000 }
     }
 
+    /** Traffico per app, compreso il sistema e l'hotspot, dal più grande. */
+    fun traffic(from: Long, to: Long): List<Pair<String, Long>> {
+        val by = HashMap<Int, Long>()
+        val nsm = ctx.getSystemService(NetworkStatsManager::class.java)
+        @Suppress("DEPRECATION")
+        for (type in intArrayOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) runCatching {
+            nsm.querySummary(type, null, from, to).use { stats ->
+                val b = NetworkStats.Bucket()
+                while (stats.hasNextBucket()) { stats.getNextBucket(b); by.merge(b.uid, b.rxBytes + b.txBytes, Long::plus) }
+            }
+        }
+        return by.map { (uid, n) ->
+            val name = when (uid) {
+                NetworkStats.Bucket.UID_TETHERING -> "Hotspot"
+                NetworkStats.Bucket.UID_REMOVED -> "App rimosse"
+                else -> packageOf(uid)?.let(::label) ?: "Sistema ($uid)"
+            }
+            name to n
+        }.sortedByDescending { it.second }
+    }
+
+    /** Le app con un servizio in primo piano usato da [from] in poi: vede anche quelli attivi da giorni, che non danno eventi. */
+    fun servicesSince(from: Long): List<String> {
+        if (android.os.Build.VERSION.SDK_INT < 29) return emptyList()
+        return ctx.getSystemService(UsageStatsManager::class.java).queryUsageStats(UsageStatsManager.INTERVAL_DAILY, from - 86_400_000L, System.currentTimeMillis())
+            .orEmpty().filter { it.lastTimeForegroundServiceUsed >= from }.map { it.packageName }.distinct().sorted()
+    }
+
+    /** Il registro di Android, una riga per evento. */
+    fun events(from: Long, to: Long): List<String> {
+        val l = ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to) ?: return emptyList()
+        val e = UsageEvents.Event()
+        val out = ArrayList<String>()
+        while (l.hasNextEvent()) {
+            l.getNextEvent(e)
+            val name = NAMES[e.eventType] ?: continue
+            out += "${Fmt.timeSec(e.timeStamp)} $name" + if (e.packageName == "android") "" else " ${e.packageName} ${e.className?.substringAfterLast('.').orEmpty()}".trimEnd()
+        }
+        return out
+    }
+
     private fun packageOf(uid: Int): String? {
         if (uid % 100_000 < Process.FIRST_APPLICATION_UID) return null
         return pm.getPackagesForUid(uid)?.firstOrNull()
@@ -176,5 +218,10 @@ class UsageReader(private val ctx: Context) {
         const val SERVICE_START = 19
         const val SERVICE_STOP = 20
         const val SHUTDOWN = 26
+        val NAMES = mapOf(
+            ACTIVITY_RESUMED to "apre", ACTIVITY_PAUSED to "chiude", 7 to "tocco", 10 to "notifica vista", 12 to "notifica", SCREEN_ON to "SCHERMO ACCESO",
+            SCREEN_OFF to "SCHERMO SPENTO", 17 to "blocco", 18 to "sblocco", SERVICE_START to "servizio avviato", SERVICE_STOP to "servizio fermato",
+            SHUTDOWN to "SPEGNIMENTO", 27 to "AVVIO",
+        )
     }
 }

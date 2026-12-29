@@ -57,6 +57,8 @@ import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
 import app.pila.core.Place
 import app.pila.core.Situation
+import app.pila.core.Stretch
+import app.pila.core.Story
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -74,6 +76,8 @@ class Actions(
     val openSettings: () -> Unit = {},
     /** L'app può consumare senza che sia un problema, oppure non più. */
     val normal: (String, Boolean) -> Unit = { _, _ -> },
+    /** Cosa è successo in un tratto della curva. */
+    val explain: suspend (Stretch) -> Story? = { null },
 )
 
 // ---------------------------------------------------------------- Ora
@@ -114,7 +118,7 @@ fun NowScreen(s: UiState, a: Actions) {
             ranges.forEach { (l, _) -> Pill(l, l == name, { pick = l }) }
         }
         // Cambiando intervallo il tratto scelto non vale più.
-        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.now) }
+        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.now, explain = a.explain) }
     }
 }
 

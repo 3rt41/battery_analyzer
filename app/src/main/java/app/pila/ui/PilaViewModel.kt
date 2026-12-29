@@ -21,7 +21,9 @@ import app.pila.core.LiveLevel
 import app.pila.core.OwnCost
 import app.pila.core.Rest
 import app.pila.core.Situation
+import app.pila.core.Story
 import app.pila.core.Stretch
+import app.pila.data.Explainer
 import app.pila.core.Sample
 import app.pila.core.Verdict
 import app.pila.data.BatteryFacts
@@ -122,6 +124,13 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     fun normal(pkg: String, yes: Boolean) {
         pila.prefs.normal = pila.prefs.normal.let { if (yes) it + pkg else it - pkg }
         refresh()
+    }
+
+    private val explainer = Explainer(pila.store, pila.usage)
+
+    /** Cosa è successo in un tratto della curva. */
+    suspend fun explain(x: Stretch): Story? = withContext(Dispatchers.IO) {
+        runCatching { explainer.explain(x, pila.health().run { fullMah ?: designMah }) }.onFailure { Log.e("Pila", "tratto", it) }.getOrNull()
     }
 
     suspend fun diagnostics(): String = withContext(Dispatchers.IO) {

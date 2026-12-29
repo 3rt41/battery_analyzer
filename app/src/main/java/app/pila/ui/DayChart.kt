@@ -1,5 +1,7 @@
 package app.pila.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -34,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -43,6 +47,7 @@ import app.pila.core.DrainStats
 import app.pila.core.Fmt
 import app.pila.core.Rest
 import app.pila.core.Sample
+import app.pila.core.Story
 import app.pila.core.Stretch
 import app.pila.core.Use
 import kotlin.math.max
@@ -53,7 +58,7 @@ private const val DOZE_FILL = .38f
 
 /** Il livello tra [from] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo. */
 @Composable
-fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, from: Long, to: Long, start: Long? = null) {
+fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, from: Long, to: Long, start: Long? = null, explain: suspend (Stretch) -> Story? = { null }) {
     val c = Pila.colors
     var picked by remember { mutableStateOf(start) }
     val list by rememberUpdatedState(stretches)
@@ -64,13 +69,16 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
     Column(Modifier.semantics { contentDescription = "Livello della batteria. " + stretches.joinToString(". ") { "${name(it)} ${times(it)}: ${change(it)}" } }) {
-        // Due righe sempre: il grafico non si sposta quando si sceglie un tratto.
+        // Sempre la stessa altezza: il grafico non si sposta quando si sceglie un tratto.
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(sel?.let { if (days) "${name(it).substringAfter("Schermo ").replaceFirstChar(Char::uppercase)}, ${Fmt.day(it.start)} ${times(it)}" else "${name(it)}, ${times(it)}" } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
-                Text(sel?.let(::detail) ?: "Vedi quanto ha consumato quel periodo", style = Pila.small, color = c.muted, maxLines = 1)
+                Text(sel?.let { (if (days) Fmt.day(it.start) + " " else "") + times(it) } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
+                Text(sel?.let(::detail) ?: "Vedi quanto ha consumato e cosa è successo", style = Pila.small, color = c.muted, minLines = 2, maxLines = 2)
             }
-            if (sel != null) Text(change(sel), style = Pila.figure, color = color(sel.use, c))
+            if (sel != null) Column(horizontalAlignment = Alignment.End) {
+                Text(change(sel), style = Pila.figure, color = color(sel.use, c))
+                rate(sel)?.let { Text(it, style = Pila.small, color = c.muted) }
+            }
         }
         Gap(12.dp)
         Canvas(
@@ -143,6 +151,29 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
         }
     }
+    if (sel != null) Happened(sel, explain)
+}
+
+/** Cosa è successo nel tratto scelto, e il registro da copiare. */
+@Composable
+private fun Happened(x: Stretch, explain: suspend (Stretch) -> Story?) {
+    val c = Pila.colors
+    val story by produceState<Story?>(null, x.start) { value = null; value = explain(x) }
+    val s = story ?: return
+    val ctx = LocalContext.current
+    var copied by remember(x.start) { mutableStateOf(false) }
+    Column {
+        Box(Modifier.padding(top = 18.dp, bottom = 16.dp).fillMaxWidth().height(1.dp).background(c.line))
+        Text(s.title, style = Pila.title, color = c.ink)
+        Text(s.text, Modifier.padding(top = 2.dp, bottom = 6.dp), style = Pila.small, color = c.muted)
+        s.facts.forEach { (label, value, note) -> Fact(label, value, note) }
+        Box(Modifier.padding(top = 8.dp)) {
+            Pill(if (copied) "Copiato" else "Copia il registro", copied, {
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", s.log))
+                copied = true
+            })
+        }
+    }
 }
 
 @Composable
@@ -159,11 +190,12 @@ private fun times(s: Stretch) = "${Fmt.time(s.start)} - ${Fmt.time(s.end)}"
 
 private fun change(s: Stretch) = if (s.use == Use.CHARGE) "+${s.pct.roundToInt()}%" else if (s.pct < .05) "0%" else "-${Fmt.dec(s.pct)}%"
 
-private fun detail(s: Stretch): String {
+private fun rate(s: Stretch): String? {
     val ms = if (s.use == Use.ON) s.onMs else s.end - s.start
-    val rate = if (s.use == Use.CHARGE || ms < 5 * 60_000) null else "${Fmt.dec(s.pct / (ms / DrainStats.HOUR))}% all'ora"
-    return listOfNotNull(Fmt.duration(ms), rate, if (s.dozeMs > 0) "in doze ${Fmt.duration(s.dozeMs)}" else null).joinToString(", ")
+    return if (s.use == Use.CHARGE || ms < 5 * 60_000) null else "${Fmt.dec(s.pct / (ms / DrainStats.HOUR))}% all'ora"
 }
+
+private fun detail(s: Stretch) = "${name(s)} ${Fmt.duration(if (s.use == Use.ON) s.onMs else s.end - s.start)}" + if (s.dozeMs > 0) ", in doze ${Fmt.duration(s.dozeMs)}" else ""
 
 /** Un tracciato per ogni pezzo continuo con lo stesso stato: i vuoti di misura restano vuoti. */
 private fun DrawScope.curve(s: List<Sample>, x: (Long) -> Float, y: (Int) -> Float, draw: (Use, Path, Path) -> Unit) {

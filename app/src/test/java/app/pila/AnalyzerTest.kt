@@ -2,6 +2,7 @@ package app.pila
 
 import app.pila.core.DayScreen
 import app.pila.core.DozeMark
+import app.pila.core.Episode
 import app.pila.core.Intake
 import app.pila.core.Place
 import app.pila.core.Net
@@ -540,6 +541,22 @@ class AnalyzerTest {
         val home = d.times["home"]!!
         assertEquals(100, home.size); assertEquals(420_000L, home.sumOf { it.last - it.first })
         assertEquals("4 s", app.pila.core.Fmt.exact(4_200)); assertEquals("3m 05s", app.pila.core.Fmt.exact(185_000)); assertEquals("1h 31m 05s", app.pila.core.Fmt.exact(5_465_000))
+    }
+
+    @Test fun `un calo nella notte puo essere vero o un salto`() {
+        fun night(watts: Double, hot: Int): Episode {
+            val f = Fake(t0, 64.0, 3076.0)
+            for (t in 0 until 56) f.run(1, 26.6, false, awake = .9, temp = 280 + hot * t / 56, watts = { watts })
+            val s = f.add(false, temp = 280 + hot, w = watts).out
+            return Episode.of(s, Analyzer.stretches(s, emptyList(), 3076.0).single(), 3076.0)!!
+        }
+        val real = night(3.2, 80)
+        assertEquals(Episode.Kind.REAL, real.kind); assertEquals(3.2, real.watts!!, .1); assertEquals(25.0, real.pct, .5); assertEquals(1.0, real.explained!!, .15)
+        assertEquals(.9, real.awakeMs.toDouble() / real.ms, .05)
+        assertEquals(Episode.Kind.JUMP, night(.3, 5).kind)
+        assertEquals(Episode.Kind.UNCLEAR, night(.3, 80).kind) // poca corrente ma scaldava: non si può dire
+        val calm = Fake(t0, 64.0, 3076.0).run(120, 1.0, false).add(false).out
+        assertEquals(Episode.Kind.REST, Episode.of(calm, Analyzer.stretches(calm, emptyList(), 3076.0).single(), 3076.0)!!.kind)
     }
 
     @Test fun `schermo acceso senza nessuna app`() {

@@ -146,4 +146,15 @@ class StoreTest {
         for ((p, ms) in d.apps) assertEquals(p, ms, d.times[p]!!.sumOf { it.last - it.first })
         println("eventi casuali: ${d.times.values.sumOf { it.size }} tratti, ${d.ms / 1000} s")
     }
+
+    @Test fun `il registro di un tratto`() {
+        val f = Fake(now - 100 * 60_000, 70.0, 3076.0).run(10, 40.0, true).run(56, 26.6, false).run(20, 1.0, false)
+        val store = Store(ctx, Prefs(ctx)) { CellScale() }
+        f.out.forEach(store::add)
+        val x = Analyzer.stretches(f.out, emptyList(), 3076.0).last()
+        val ops = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.app.AppOpsManager::class.java))
+        ops.setMode(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), ctx.packageName, android.app.AppOpsManager.MODE_ALLOWED)
+        val s = app.pila.data.Explainer(store, app.pila.data.UsageReader(ctx)).explain(x, 3076.0)!!
+        assertEquals(true, s.log.contains("Eventi di Android")); assertEquals(true, s.log.lines().size > 40)
+    }
 }

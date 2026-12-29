@@ -104,6 +104,26 @@ class ScreenshotTest {
         }
         save("1-ora-tratto")
     }
+
+    @Test @Config(qualifiers = "it-w400dp-h1100dp-xhdpi")
+    fun `un tratto toccato racconta cosa e successo`() {
+        val s = state(false, false)
+        val x = s.stretches.maxBy { it.dozeMs }.copy(pct = 25.0)
+        val story = Story("Consumo vero", "Il telefono ha lavorato a schermo spento: la corrente uscita spiega il calo.", listOf(
+            Triple("Potenza media", "3,1 W", null), Triple("Temperatura", "da 29,0 a 36,4 °C", null), Triple("Processore sveglio", "54 min su 56 min", null),
+            Triple("Ultima app aperta", "Chrome", "Alle 04:31"), Triple("Attive in background", "2 app", "Spotify 56 min, MacroDroid 56 min"),
+            Triple("Traffico di rete", "1,2 GB", "Dalle 03:00 alle 07:00: Google Foto 1,1 GB, Chrome 60,0 MB"),
+        ), "registro")
+        rule.mainClock.autoAdvance = false
+        rule.setContent { PilaTheme(true) { Panel { Title("Dal 100%, lun 28 dic, 23:59"); DayChart(s.timeline, s.stretches.map { if (it.start == x.start) x else it }, s.rests, now - 24 * h, now, x.start) { story } } } }
+        save("1-ora-successo")
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Copia il registro").performClick()
+        val clip = rule.activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        org.junit.Assert.assertEquals("registro", clip?.getItemAt(0)?.text.toString())
+        rule.onNodeWithText("Copiato").assertExists()
+    }
+
     @Test fun `toccare la curva sceglie il periodo`() {
         val s = state(false, false)
         rule.setContent { PilaTheme(true) { Panel { DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now) } } }
@@ -114,12 +134,12 @@ class ScreenshotTest {
         }
         val doze = s.stretches.maxBy { it.dozeMs }
         at((doze.start + doze.end) / 2) { click(it) }
-        rule.onNodeWithText("Schermo spento, ${Fmt.time(doze.start)} - ${Fmt.time(doze.end)}").assertExists()
+        rule.onNodeWithText("${Fmt.time(doze.start)} - ${Fmt.time(doze.end)}").assertExists()
         rule.onNodeWithText("in doze", substring = true).assertExists()
         // trascinando si passa agli altri periodi, un secondo tocco deseleziona
         val use = s.stretches.first { it.use == Use.ON }
         at((use.start + use.end) / 2) { down(it + Offset(200f, 0f)); moveTo(it + Offset(100f, 0f)); moveTo(it); up() }
-        rule.onNodeWithText("Schermo acceso, ${Fmt.time(use.start)} - ${Fmt.time(use.end)}").assertExists()
+        rule.onNodeWithText("${Fmt.time(use.start)} - ${Fmt.time(use.end)}").assertExists()
         at((use.start + use.end) / 2) { click(it) }
         rule.onNodeWithText("Tocca un tratto della curva").assertExists()
     }
