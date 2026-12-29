@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/3rt41/battery_analyzer/raw/main/download/Pila.apk"><img src="https://img.shields.io/badge/Scarica_Pila-APK_per_Android-15866D?style=for-the-badge&logo=android&logoColor=white" alt="Scarica Pila, APK per Android" height="44"></a>
+  <a href="https://github.com/3rt41/battery_analyzer/raw/main/download/Pila.apk"><img src="docs/scarica.png" alt="Scarica Pila per Android" width="300"></a>
 </p>
 
 <p align="center">
@@ -26,24 +26,26 @@ Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono
     <td valign="top"><b>Cosa è successo</b><br>Tocca un tratto della curva: watt, temperatura, app attive e traffico di quel momento.</td>
     <td valign="top"><b>Ricarica</b><br>Quanto manca al 100%, a che ora ci arriva, watt in tempo reale, picco e storico.</td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td width="33%"><img src="docs/consumi.png" alt="Schermata Consumi, con ritmo e consumo medio all'ora"></td>
     <td width="33%"><img src="docs/schermo.png" alt="Ore di schermo giorno per giorno e app per app"></td>
-    <td valign="top">
-      <b>E anche</b><br><br>
-      Avvisi per limite di carica, batteria calda e consumo anomalo a riposo<br><br>
-      App da segnare come normali, per non ricevere falsi allarmi<br><br>
-      Stato della batteria e capacità effettiva<br><br>
-      Supporto alle batterie a doppia cella<br><br>
-      Registro completo delle ultime due scariche, da copiare
-    </td>
   </tr>
   <tr>
     <td valign="top"><b>Consumi</b><br>Percentuale all'ora, per rete e segnale, e le app che pesano di più.</td>
     <td valign="top"><b>Ore di schermo</b><br>Giorno per giorno e app per app, al secondo. Solo lo schermo del telefono, non Android Auto.</td>
-    <td></td>
   </tr>
 </table>
+
+E anche:
+
+- avvisi per limite di carica, batteria calda e consumo anomalo a riposo
+- app da segnare come normali, per non ricevere falsi allarmi
+- stato della batteria e capacità effettiva
+- supporto alle batterie a doppia cella
+- registro completo delle ultime due scariche, da copiare
 
 <sub>Le schermate usano dati di esempio.</sub>
 
