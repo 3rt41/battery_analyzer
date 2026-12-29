@@ -4,6 +4,7 @@ import app.pila.core.Analyzer
 import app.pila.core.Episode
 import app.pila.core.Fmt
 import app.pila.core.Net
+import app.pila.core.Place
 import app.pila.core.Sample
 import app.pila.core.Story
 import app.pila.core.Stretch
@@ -44,6 +45,10 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             if (e.kind == Episode.Kind.JUMP && e.counted != null) add(Triple("Carica uscita davvero", "${Fmt.dec(e.counted)}%", "Secondo il contatore del telefono"))
             if (e.awake) e.watts?.let { add(Triple("Potenza media", "${Fmt.watts(it)} W", null)) }
             add(Triple("Temperatura", if (e.tempMax > e.tempFrom) "da ${Fmt.dec(e.tempFrom / 10.0)} a ${Fmt.dec(e.tempMax / 10.0)} °C" else "${Fmt.dec(e.tempFrom / 10.0)} °C", null))
+            val nets = Analyzer.nets(near.filter { it.ts >= x.start }).groupBy { it.place }.mapValues { (_, l) -> l.sumOf { it.end - it.start } }.toList().sortedByDescending { it.second }.filter { it.second >= 60_000 }
+            fun net(p: Place) = when (p) { Place.WIFI -> "Wi-Fi"; Place.WEAK -> "Dati, segnale scarso o assente"; Place.OFFLINE -> "Senza rete"; else -> "Dati mobili" }
+            if (nets.size == 1) add(Triple("Rete", if (nets[0].first == Place.WEAK) "Dati, segnale scarso" else net(nets[0].first), null))
+            else if (nets.isNotEmpty()) add(Triple("Rete", "Mista", nets.joinToString { "${net(it.first)} ${Fmt.duration(it.second)}" }))
             if (!e.screenOn) {
                 add(Triple("Processore sveglio", "${Fmt.duration(e.awakeMs)} su ${Fmt.duration(e.ms)}", null))
                 opened?.let { add(Triple("Ultima app aperta", usage.label(it.pkg), "Alle ${Fmt.time(it.start)}")) }

@@ -49,6 +49,9 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Fuori casa dalle 9 alle 17, con un'ora di segnale scarso. */
+    private fun net(x: Sample) = ((now - x.ts) / 600_000.0).let { t -> x.copy(net = if (t in 10.0..58.0) 2 else 1, signal = if (t in 30.0..38.0) 1 else 3) }
+
     private fun state(bad: Boolean, charging: Boolean): UiState {
         val off = if (bad) 4.1 else 0.6
         val f = Fake(now - 24 * h, 62.0).run(180, 12.0, true).run(60, 1.0, false)
@@ -58,7 +61,7 @@ class ScreenshotTest {
         while (f.ts < now - (if (charging) 15 * 60_000 else 0)) f.run(10, off, false)
         if (charging) f.run(15, 128.0, true, plugged = 1, temp = 352, watts = { l -> 24.6 - (l % 7) * .2 })
         f.add(true, plugged = if (charging) 1 else 0, w = if (charging) 23.8 else 1.9)
-        val all = f.out
+        val all = f.out.map(::net)
         val r = Analyzer.lastDischarge(all)!!
         val s = Analyzer.slice(all, r.first, r.last)
         val d = Analyzer.drain(s, 4700.0)
@@ -150,7 +153,7 @@ class ScreenshotTest {
         while (f.ts < now) f.run(10, .5, false)
         f.add(false)
         val rests = listOf(Rest(now - 51 * h, now - 46 * h, 5 * h, 0, 3.0))
-        shot("1-ora-dalla-carica", s.copy(sinceFull = Curve(f.out.first().ts, 97, f.out, Analyzer.stretches(f.out, rests, 4700.0), rests)), Tab.NOW)
+        shot("1-ora-dalla-carica", s.copy(sinceFull = Curve(f.out.first().ts, 97, f.out.map(::net), Analyzer.stretches(f.out, rests, 4700.0), rests)), Tab.NOW)
         rule.onNodeWithText("Dal 97%, ven 18 dic, 13:40").assertExists()
         rule.mainClock.autoAdvance = true // a batteria l'onda si ferma da sola
         for (k in listOf("24 ore", "12 ore")) {

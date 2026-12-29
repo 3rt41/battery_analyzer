@@ -83,26 +83,30 @@ object Analyzer {
     /**
      * Decide se il contatore di carica è credibile su questi campioni, confrontandolo col livello.
      * Su diversi telefoni è fermo, o in un'unità sbagliata.
+     * @return quanti punti vale un mAh del contatore, 0 se non gli si può credere
      */
-    private fun counterUsable(s: List<Sample>, fullMah: Double?): Boolean {
-        if (fullMah == null || fullMah <= 0) return false
+    private fun counterUsable(s: List<Sample>, fullMah: Double?): Double {
+        if (fullMah == null || fullMah <= 0) return 0.0
         var levels = 0
         var mah = 0.0
         intervals(s) { a, b, _ ->
             if (a.onBattery) {
-                if (a.chargeUah <= 0 || b.chargeUah <= 0) return false
-                if (b.slip > 0) return false
+                if (a.chargeUah <= 0 || b.chargeUah <= 0) return 0.0
+                if (b.slip > 0) return 0.0
                 levels += a.level - b.level
                 mah += (a.chargeUah - b.chargeUah) / 1000.0
             }
         }
         val pct = mah / fullMah * 100
         // Se si allontana dalla percentuale che l'utente vede scendere, vale la percentuale.
-        return mah > 0 && abs(pct - levels) <= max(2.0, levels * 0.25)
+        if (mah <= 0 || abs(pct - levels) > max(2.0, levels * 0.25)) return 0.0
+        // Il contatore dice come si divide il calo; il totale resta quello che si è visto scendere.
+        // Fino a un punto di scarto è solo l'arrotondamento della percentuale, e il contatore è più preciso.
+        return if (levels >= 10 && abs(pct - levels) > 1) levels / mah else 100 / fullMah
     }
 
-    private fun drop(a: Sample, b: Sample, fullMah: Double?, counter: Boolean): Double =
-        if (counter) (a.chargeUah - b.chargeUah) / 1000.0 / fullMah!! * 100 else a.level - b.level - b.slip
+    private fun drop(a: Sample, b: Sample, counter: Double): Double =
+        if (counter > 0) (a.chargeUah - b.chargeUah) / 1000.0 * counter else a.level - b.level - b.slip
 
     /** Quanta parte di un intervallo resta fuori da [spans]. Va interrogata in ordine di tempo. */
     private class Outside(spans: List<LongRange>) {
@@ -156,7 +160,7 @@ object Analyzer {
             val share = (if (a.screenOn) outOn else outOff).share(a.ts, b.ts)
             val dt = (all * share).toLong()
             if (dt <= 0) return@intervals
-            val pct = drop(a, b, fullMah, counter) * share
+            val pct = drop(a, b, counter) * share
             maxTemp = max(maxTemp, max(a.temp, b.temp))
             if (a.signal >= 0) {
                 signalMs += dt
@@ -192,7 +196,7 @@ object Analyzer {
             if (!a.onBattery || !a.screenOn) return@intervals
             val wall = b.ts - a.ts
             if (wall <= 0) return@intervals
-            val d = drop(a, b, fullMah, counter)
+            val d = drop(a, b, counter)
             while (first < spans.size && spans[first].end <= a.ts) first++
             var i = first
             while (i < spans.size && spans[i].start < b.ts) {
@@ -527,7 +531,7 @@ object Analyzer {
                 if (!a.onBattery || a.screenOn || b.ts <= a.ts) return@intervals
                 val busy = spans.sumOf { max(0L, min(it.last, b.ts) - max(it.first, a.ts)) }.toDouble() / (b.ts - a.ts)
                 val share = busy.coerceIn(0.0, 1.0)
-                val d = drop(a, b, fullMah, counter)
+                val d = drop(a, b, counter)
                 ms += dt * share; pct += d * share
                 restMs += dt * (1 - share); restPct += d * (1 - share)
             }
@@ -705,7 +709,7 @@ object Analyzer {
         fun bars(x: Sample) = when { x.signal < 0 -> null; x.signal == 0 -> Place.NONE; x.signal == 1 -> Place.WEAK; else -> Place.GOOD }
         intervals(s) { a, b, dt ->
             if (!a.onBattery) return@intervals
-            val d = drop(a, b, fullMah, counter)
+            val d = drop(a, b, counter)
             val net = when (a.net) {
                 Net.WIFI -> Place.WIFI
                 Net.MOBILE -> Place.MOBILE
@@ -718,6 +722,23 @@ object Analyzer {
             }
         }
         return Place.entries.map { Situation(it, onMs[it.ordinal], on[it.ordinal], offMs[it.ordinal], off[it.ordinal]) }
+    }
+
+    /** Con che rete si era, momento per momento. [Place.WEAK] comprende il segnale assente, [Place.MOBILE] è il resto dei dati mobili. */
+    fun nets(s: List<Sample>): List<NetSpan> {
+        val out = ArrayList<NetSpan>()
+        intervals(s) { a, b, _ ->
+            if (b.ts <= a.ts) return@intervals
+            val p = when (a.net) {
+                Net.WIFI -> Place.WIFI
+                Net.MOBILE -> if (a.signal in 0..1) Place.WEAK else Place.MOBILE
+                Net.OFFLINE -> if (a.signal == 0) Place.WEAK else Place.OFFLINE
+                else -> return@intervals
+            }
+            val l = out.lastOrNull()
+            if (l != null && l.place == p && l.end == a.ts) out[out.lastIndex] = l.copy(end = b.ts) else out += NetSpan(p, a.ts, b.ts)
+        }
+        return out
     }
 
     /**
@@ -746,7 +767,7 @@ object Analyzer {
             if (b.gap || b.elapsed <= a.elapsed || b.ts <= a.ts) continue
             val use = if (!a.onBattery) Use.CHARGE else if (a.screenOn) Use.ON else Use.OFF
             val on = if (use == Use.ON) b.ts - a.ts else 0
-            val d = if (use == Use.CHARGE) (b.level - a.level).toDouble() else drop(a, b, fullMah, counter) + b.slip // la curva mostra ciò che si è visto scendere
+            val d = if (use == Use.CHARGE) (b.level - a.level).toDouble() else drop(a, b, counter) + b.slip // la curva mostra ciò che si è visto scendere
             val p = out.lastOrNull()?.takeIf { it.end == a.ts }
             if (p?.use == use) { out[out.lastIndex] = p.copy(end = b.ts, toLevel = b.level, pct = p.pct + d, onMs = p.onMs + on); continue }
             val q = out.getOrNull(out.size - 2)

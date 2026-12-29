@@ -593,6 +593,21 @@ class AnalyzerTest {
         assertEquals(1_150_000.0, Episode.fullCounter(List(20) { base.copy(level = 80, chargeUah = 920_000) })!!, 1.0)
     }
 
+    @Test fun `il riparto torna col calo visto`() {
+        // Il contatore vale meno di quanto si crede: 2550 invece di 3065.
+        val f = Fake(t0, 100.0, 2550.0).run(164, 20.0, true).run(298, 4.8, false).add(false)
+        val d = Analyzer.drain(f.out, 3065.0)
+        assertEquals((100 - f.out.last().level).toDouble(), d.onPct + d.offPct, .1)
+        assertEquals(20.0, d.onRate!!, .5)
+    }
+
+    @Test fun `le fasce di rete`() {
+        val f = Fake(t0, 90.0).run(40, 5.0, true).add(true)
+        val s = f.out.mapIndexed { i, x -> x.copy(net = if (i < 10) 1 else if (i < 30) 2 else 3, signal = if (i in 20 until 25) 1 else 4) }
+        assertEquals(listOf(Place.WIFI to 10L, Place.MOBILE to 10L, Place.WEAK to 5L, Place.MOBILE to 5L, Place.OFFLINE to 10L), Analyzer.nets(s).map { it.place to (it.end - it.start) / 60_000 })
+        assertEquals(emptyList<Any>(), Analyzer.nets(f.out)) // rete sconosciuta: nessuna striscia
+    }
+
     @Test fun `quanto dura a schermo acceso e spento`() {
         val (on, off) = Analyzer.hoursByScreen(50, 20.0, 1.0, 5.0)
         assertEquals(2.5, on!!, .01); assertEquals(50.0, off!!, .01)

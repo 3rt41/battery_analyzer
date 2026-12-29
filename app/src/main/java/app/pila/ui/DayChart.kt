@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -43,8 +44,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import app.pila.core.Analyzer
 import app.pila.core.DrainStats
 import app.pila.core.Fmt
+import app.pila.core.Place
 import app.pila.core.Rest
 import app.pila.core.Sample
 import app.pila.core.Story
@@ -65,6 +68,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val range by rememberUpdatedState(from to to)
     // Oltre le 24 ore la stessa ora torna più volte: serve anche il giorno.
     val days = to - from > 25 * 3_600_000L
+    val nets = remember(samples) { Analyzer.nets(samples) }
     val sel = stretches.firstOrNull { it.start == picked }
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
@@ -82,7 +86,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         }
         Gap(12.dp)
         Canvas(
-            Modifier.fillMaxWidth().height(190.dp).pointerInput(Unit) {
+            Modifier.fillMaxWidth().height(if (nets.isEmpty()) 190.dp else 204.dp).pointerInput(Unit) {
                 val left = 36.dp.toPx()
                 fun at(x: Float): Long? {
                     val (a, z) = range
@@ -104,7 +108,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         ) {
             val left = 36.dp.toPx()
             val top = 8.dp.toPx()
-            val h = size.height - 20.dp.toPx() - top
+            val h = size.height - (if (nets.isEmpty()) 20 else 34).dp.toPx() - top
             val w = size.width - left
             fun x(ts: Long) = left + (ts - from).toFloat() / max(1L, to - from) * w
             fun y(level: Int) = top + h * (1 - level / 100f)
@@ -138,6 +142,14 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 val a = max(left, x(r.start)); val z = min(size.width, x(r.end))
                 if (z - a > t.size.width + 8.dp.toPx()) drawText(t, topLeft = Offset((a + z - t.size.width) / 2, y(0) - t.size.height - 4.dp.toPx()))
             }
+            // La rete sta in una striscia a parte. I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
+            val strip = y(0) + 7.dp.toPx()
+            for (n in nets.sortedBy { it.place == Place.WEAK }) {
+                fun bar(a: Float, z: Float, alpha: Float) { if (z > a) netColor(n.place, c).let { drawRect(it.copy(alpha = it.alpha * alpha), Offset(a, strip), Size(z - a, 7.dp.toPx())) } }
+                val a = max(left, x(n.start)); val z = min(size.width, max(x(n.end), a + if (n.place == Place.WEAK) 2.dp.toPx() else 0f))
+                bar(a, z, if (sel == null) 1f else .35f)
+                if (sel != null) bar(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
+            }
             for (k in 0..3) {
                 val t = measurer.measure((from + (to - from) * k / 3).let { if (days) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
                 val tx = left + w * k / 3 - if (k == 0) 0f else if (k == 3) t.size.width.toFloat() else t.size.width / 2f
@@ -149,6 +161,12 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             Key(c.off, "Schermo spento")
             if (rests.isNotEmpty()) Key(c.off.copy(alpha = DOZE_FILL), "Doze")
             if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
+        }
+        if (nets.isNotEmpty()) {
+            Text("Rete, nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((p, l) in NETS) if (nets.any { it.place == p }) Key(netColor(p, c), l)
+            }
         }
     }
     if (sel != null) Happened(sel, explain)
@@ -181,6 +199,10 @@ private fun Key(color: Color, text: String) = Row(verticalAlignment = Alignment.
     Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
     Text(text, style = Pila.small, color = Pila.colors.muted)
 }
+
+private val NETS = listOf(Place.WIFI to "Wi-Fi", Place.MOBILE to "Dati mobili", Place.WEAK to "Dati, segnale scarso o assente", Place.OFFLINE to "Senza rete")
+
+private fun netColor(p: Place, c: Palette) = when (p) { Place.WIFI -> c.muted.copy(alpha = .4f); Place.WEAK -> c.high; Place.OFFLINE -> c.raised; else -> c.ink }
 
 private fun color(use: Use, c: Palette) = when (use) { Use.ON -> c.on; Use.OFF -> c.off; Use.CHARGE -> c.energy }
 

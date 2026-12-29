@@ -226,6 +226,8 @@ enum class Place(val label: String) {
 }
 
 /** Consumo medio in una situazione, su tutto lo storico. */
+data class NetSpan(val place: Place, val start: Long, val end: Long)
+
 data class Situation(val place: Place, val onMs: Long, val onPct: Double, val offMs: Long, val offPct: Double) {
     /** Null finché il tempo passato così è troppo poco per una media. */
     val onRate get() = if (onMs < DrainStats.JUDGE_ON) null else maxOf(0.0, onPct) / (onMs / DrainStats.HOUR)
