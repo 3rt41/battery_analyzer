@@ -110,6 +110,22 @@ data class BackgroundUse(
     val weighs get() = rate != null && restRate != null && rate - restRate >= 0.3 && rate >= restRate * 1.2
 }
 
+/**
+ * Un'app che consuma a schermo spento. [rate] è il ritmo mentre lavora, [restRate] quello alla stessa ora e con la stessa rete
+ * quando non lavora: null se manca il confronto. [pct] e [wakeMs] arrivano dai conti di Android, nella modalità precisa.
+ */
+data class Suspect(
+    val pkg: String, val label: String, val offMs: Long = 0, val rate: Double? = null, val restRate: Double? = null, val restMs: Long = 0,
+    val pct: Double? = null, val wakeMs: Long = 0,
+) {
+    val extra get() = if (rate == null || restRate == null) 0.0 else rate - restRate
+    /** Differenza netta, non spiegabile con gli arrotondamenti della percentuale. */
+    val guilty get() = pct != null || extra >= 1 && rate!! >= restRate!! * 1.5 && extra * offMs / DrainStats.HOUR >= 3
+}
+
+/** Chi consuma a schermo spento: [guilty] con le prove, [maybe] solo perché era attiva mentre il consumo era alto. */
+data class Hidden(val rate: Double?, val level: Level, val guilty: List<Suspect>, val maybe: List<Suspect>, val official: Boolean)
+
 data class ChargeSession(
     val start: Long,
     val end: Long,

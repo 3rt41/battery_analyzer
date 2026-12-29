@@ -14,6 +14,7 @@ import app.pila.core.DayScreen
 import app.pila.core.ChargeLog
 import app.pila.core.DrainStats
 import app.pila.core.Habits
+import app.pila.core.Hidden
 import app.pila.core.Health
 import app.pila.core.Fmt
 import app.pila.core.LevelCheck
@@ -103,6 +104,8 @@ data class UiState(
     val half: Curve? = null,
     /** Il nome delle app in [days]. */
     val names: Map<String, String> = emptyMap(),
+    /** Chi consuma a schermo spento, null senza accesso ai dati di utilizzo. */
+    val hidden: Hidden? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -214,6 +217,13 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
     private val official = Slow { pila.usage.precise() }
     private val week = Slow { System.currentTimeMillis().let { pila.usage.timeline(it - 7 * DAY, it) } }
 
+    /** Le app attive in background negli ultimi 7 giorni, confrontate con quando non lo erano. Quelle disinstallate non servono più. */
+    private val suspects = Slow {
+        week.get()?.let { w ->
+            Analyzer.suspects(pila.store.samples(System.currentTimeMillis() - 7 * DAY), w.service.filterKeys(pila.usage::installed), pila.health().run { fullMah ?: designMah }, label = pila.usage::label)
+        }.orEmpty()
+    }
+
     /** Le ore di schermo degli ultimi 7 giorni, e quelle di oggi secondo Android e secondo noi. */
     private fun screens(all: List<Sample>, now: Long, usage: Boolean): Pair<List<DayScreen>, String> {
         // I giorni passati non cambiano più e bastano quelli già letti; ieri e oggi si rileggono ogni volta.
@@ -271,7 +281,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val health = Analyzer.health(measures, facts.designMah, facts.officialHealth)
         val full = health.fullMah ?: facts.designMah
         val last = Analyzer.lastDischarge(all) ?: (now..now)
-        if (!usage) { official.reset(); week.reset() }
+        if (!usage) { official.reset(); week.reset(); suspects.reset() }
         val precise = if (usage) official.get() else null
         val normal = pila.prefs.normal
         val habits = if (usage && normal.isNotEmpty()) week.get() else null
@@ -321,9 +331,18 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val checked = if (plugged) LevelCheck.lastCharge(all)
         else sessions.firstOrNull { it.gained >= 5 }?.let { Analyzer.slice(all, it.start, it.end) }.orEmpty()
         val access = access()
+        val hidden = if (!usage) null else {
+            val x = Analyzer.slice(all, last.first, last.last)
+            val d = current.judged.takeIf { it.offReady } ?: usual
+            val found = suspects.get().orEmpty()
+            val active = week.get()?.service.orEmpty().filterKeys { k -> found.any { it.pkg == k } }
+                .mapValues { (_, l) -> current.stats.offMs - Analyzer.drain(x, null, Busy(off = l)).offMs }
+            Analyzer.hidden(d, found, active, current.background.takeIf { precise != null }, current.apps, normal)
+        }
         _state.update {
             it.copy(
                 now = now, access = access, period = p, current = current, selected = selected,
+                hidden = hidden,
                 mixedRate = current.stats.mixedRate ?: usual.mixedRate,
                 onRate = current.stats.takeIf { x -> x.onReady }?.onRate ?: usual.onRate,
                 offRate = current.stats.takeIf { x -> x.offReady }?.offRate ?: usual.offRate,

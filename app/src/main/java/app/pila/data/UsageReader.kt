@@ -55,6 +55,8 @@ class UsageReader(private val ctx: Context) {
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
     }
 
+    fun installed(pkg: String) = runCatching { pm.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
+
     fun timeline(from: Long, to: Long): UsageTimeline {
         val fg = ArrayList<Span>()
         val screen = ArrayList<LongRange>()

@@ -104,7 +104,8 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         Title(
             "Modalità precisa",
             if (s.access.precise) "Attiva: Pila legge i conti ufficiali di Android, app per app, background incluso."
-            else "Android nasconde alle app il consumo in background delle altre. Con un computer puoi sbloccarlo, una volta sola: attiva il debug USB, collega il telefono ed esegui questi comandi.",
+            else "Android nasconde alle app il consumo in background delle altre. Con un computer puoi sbloccarlo, una volta sola: attiva il debug USB, collega il telefono ed esegui questi comandi." +
+                if (android.os.Build.MANUFACTURER.lowercase() in setOf("oppo", "oneplus", "realme")) " Se vengono rifiutati, nelle opzioni sviluppatore disattiva anche il monitoraggio delle autorizzazioni." else "",
         )
         if (!s.access.precise) {
             Text(

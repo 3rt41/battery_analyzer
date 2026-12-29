@@ -1,5 +1,8 @@
 package app.pila
 
+import app.pila.core.AppDrain
+import app.pila.core.Sample
+import app.pila.core.Suspect
 import app.pila.core.DayScreen
 import app.pila.core.DozeMark
 import app.pila.core.ChargeForecast
@@ -605,6 +608,33 @@ class AnalyzerTest {
         val f = Fake(t0, 90.0).run(40, 5.0, true).add(true).out
         assertEquals(emptyList<Any>(), Analyzer.savers(f))
         assertEquals(listOf(f[5].ts..f[12].ts, f[30].ts..f.last().ts), Analyzer.savers(f.mapIndexed { i, x -> x.copy(saver = i in 5..11 || i >= 30) }))
+    }
+
+    @Test fun `chi consuma a schermo spento`() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val day = t0 / 86_400_000 * 86_400_000
+        // Notte a 1%/h, pomeriggio con Levetta a 5, e il giorno dopo la stessa fascia senza di lei a 1,2.
+        fun two(second: Double): List<Sample> {
+            val f = Fake(day, 100.0).run(480, 1.0, false).run(240, 1.2, false).run(300, 5.0, false).run(60, 90.0, false, plugged = 1)
+            while (f.ts < day + 36 * h) f.run(10, 1.0, false)
+            return f.run(300, second, false).add(true).out
+        }
+        val on = mapOf("levetta" to listOf(day + 12 * h..day + 17 * h), "vpn" to listOf(day..day + 60 * h), "notturna" to listOf(day..day + 6 * h))
+        val l = Analyzer.suspects(two(1.2), on, null, utc)
+        assertEquals("levetta", l[0].pkg); assertTrue(l[0].guilty)
+        assertEquals(5.0, l[0].rate!!, .3); assertEquals(1.2, l[0].restRate!!, .3)
+        assertNull(l.first { it.pkg == "vpn" }.rate); assertTrue(l.none { it.pkg != "levetta" && it.guilty })
+        // Se di pomeriggio si consuma sempre così, non è colpa sua: la notte non fa da confronto.
+        val f = Fake(day, 100.0).run(480, 1.0, false).run(300, 5.0, false).run(300, 5.0, false).add(true).out
+        assertTrue(Analyzer.suspects(f, mapOf("x" to listOf(day + 8 * h..day + 13 * h)), null, utc).none { it.guilty })
+
+        val d = Analyzer.drain(Fake(day, 100.0).run(300, 5.0, false).add(false).out, null)
+        val found = listOf(Suspect("x", "X", 5 * h), Suspect("y", "Y", 5 * h))
+        val v = Analyzer.hidden(d, found, mapOf("x" to 5 * h, "y" to h / 2), null, emptyList(), emptySet())
+        assertEquals(listOf("x"), v.maybe.map { it.pkg }); assertTrue(v.guilty.isEmpty())
+        assertTrue(Analyzer.hidden(d, found, mapOf("x" to 5 * h), null, emptyList(), setOf("x")).maybe.isEmpty())
+        val o = listOf(BackgroundUse("a", "A", mah = 300.0, pct = 9.0), BackgroundUse("b", "B", mah = 200.0, pct = 6.0), BackgroundUse("", "Kernel", mah = 200.0, pct = 6.0))
+        assertEquals(listOf("b"), Analyzer.hidden(d, found, emptyMap(), o, listOf(AppDrain("a", "A", h, 9.0)), emptySet()).guilty.map { it.pkg })
     }
 
     @Test fun `le fasce di rete`() {

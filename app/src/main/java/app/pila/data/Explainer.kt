@@ -77,7 +77,18 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
         }
         if (runs.isEmpty()) return "Nessuna scarica di almeno 20 punti negli ultimi 8 giorni"
         return "Pila, registro delle scariche. Capacità ${fullMah?.toInt()} mAh, contatore al 100% ${Episode.fullCounter(all.takeLast(2000))?.let { (it / 1000).toInt() }}\n\n" +
-            runs.takeLast(2).reversed().joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) }
+            runs.takeLast(2).reversed().joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) } + if (usage.granted()) "\n\n" + compared(fullMah) else ""
+    }
+
+    /** Ogni app in background, con e senza di lei: da qui si vede subito se una pesa. */
+    private fun compared(fullMah: Double?) = buildString {
+        val now = System.currentTimeMillis(); val from = now - 7 * DAY
+        appendLine("== App a schermo spento, 7 giorni: ore attiva, %/h attiva, ore chiusa, %/h chiusa a parità di orario e rete ==")
+        Analyzer.suspects(store.samples(from), usage.timeline(from, now).service, fullMah).filter { it.offMs >= 10 * 60_000 }.forEach {
+            appendLine("${it.pkg} ${Fmt.dec(it.offMs / 3.6e6)} ${it.rate?.let(Fmt::dec) ?: "-"} ${Fmt.dec(it.restMs / 3.6e6)} ${it.restRate?.let(Fmt::dec) ?: "-"}${if (it.guilty) " PESA" else ""}${if (usage.installed(it.pkg)) "" else " disinstallata"}")
+        }
+        appendLine("Usate di recente come servizio: " + usage.servicesSince(now - DAY).joinToString())
+        usage.precise()?.let { l -> appendLine("Conti di Android, mAh e minuti sveglia: " + l.take(25).joinToString { "${it.label} ${it.mah?.toInt()} ${it.wakeMs / 60_000}" }) } ?: appendLine("Conti di Android: non autorizzati")
     }
 
     private fun discharge(s: List<Sample>, fullMah: Double?) = buildString {

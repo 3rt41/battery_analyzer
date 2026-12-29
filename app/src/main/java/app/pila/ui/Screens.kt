@@ -19,6 +19,10 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.CheckCircle
+import app.pila.core.Hidden
+import app.pila.core.Suspect
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
@@ -116,6 +120,10 @@ fun NowScreen(s: UiState, a: Actions) {
         Gap(18.dp)
         ScreenSplit(r.stats)
         if (s.slipped >= 1) Text("Altri ${Fmt.dec(s.slipped)}% per un ricalcolo del telefono, non per consumo", Modifier.padding(top = 14.dp), style = Pila.small, color = Pila.colors.muted)
+    }
+    // Sulla prima schermata solo se ci sono le prove.
+    s.hidden?.guilty?.firstOrNull()?.let { x ->
+        Panel(onClick = { a.openApp(x.pkg) }) { IconLine(Icons.Rounded.BatteryAlert, Pila.colors.off, "${x.label} consuma a schermo spento", if (x.pct != null) "${Fmt.dec(x.pct)}% di batteria dall'ultima ricarica" else "${Fmt.dec(x.rate!!)}% all'ora quando è attiva, ${Fmt.dec(x.restRate!!)}% da chiusa") }
     }
     if (s.timeline.size > 1) Panel {
         val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
@@ -234,6 +242,7 @@ fun DrainScreen(s: UiState, a: Actions) {
         RateScale("Schermo acceso", c.on, r.judged.onRate, r.judged.onReady, Analyzer.ON_LIMITS, "mezz'ora", r.spared.first, r.stats.onRate, week)
         RateScale("Schermo spento", c.off, r.judged.offRate, r.judged.offReady, Analyzer.OFF_LIMITS, "2 ore", r.spared.second, r.stats.offRate, week)
     }
+    s.hidden?.let { HiddenDrain(it, a) }
     Situations(s.situations, s.habits?.days ?: 1)
     Panel {
         Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
@@ -257,7 +266,7 @@ fun DrainScreen(s: UiState, a: Actions) {
             }
         }
     }
-    if (r.background.isNotEmpty()) Background(r, s.normal.map { it.pkg }, a)
+    if (r.background.isNotEmpty()) Background(r, a)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         s.unplugged?.takeIf { it.onMs + it.offMs >= 60_000 }?.let { u ->
@@ -339,7 +348,7 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
 }
 
 @Composable
-private fun Background(r: DrainReport, normal: List<String>, a: Actions) {
+private fun Background(r: DrainReport, a: Actions) {
     val c = Pila.colors
     val list = r.background
     val d = r.stats
@@ -358,18 +367,40 @@ private fun Background(r: DrainReport, normal: List<String>, a: Actions) {
         }
         return
     }
-    val heavy = list.filter { it.weighs && it.pkg !in normal }.take(5)
-    if (heavy.isEmpty()) return
+}
+
+/** Una risposta sola, sempre presente: c'è un'app che consuma a schermo spento, forse c'è, oppure no. */
+@Composable
+private fun HiddenDrain(h: Hidden, a: Actions) {
+    val c = Pila.colors
+    val pace = h.rate?.let { "A schermo spento scende del ${Fmt.dec(it)}% all'ora" }
     Panel {
-        Title("In background", "Quanto cala la batteria a schermo spento mentre l'app lavora")
-        heavy.forEach { b ->
-            AppRow(
-                b.pkg, b.label, "${Fmt.dec(b.rate!!)}% all'ora", (b.rate / heavy.maxOf { it.rate!! }).toFloat(), c.off,
-                "${Fmt.dec(b.pct!!)}% in ${Fmt.duration(b.offMs)}. Quando non lavora: ${Fmt.dec(b.restRate!!)}% all'ora", a,
-            )
-            Box(Modifier.padding(start = 54.dp, bottom = 4.dp)) { Pill("Per me è normale", false, { a.normal(b.pkg, true) }) }
+        when {
+            h.guilty.isNotEmpty() -> {
+                Title(if (h.guilty.size == 1) "Un'app consuma a schermo spento" else "Queste app consumano a schermo spento")
+                h.guilty.forEach { x ->
+                    AppRow(x.pkg, x.label, x.pct?.let { "${Fmt.dec(it)}%" } ?: "${Fmt.dec(x.rate!!)}% all'ora", null, c.off, proof(x), a)
+                    Box(Modifier.padding(start = 54.dp, bottom = 4.dp)) { Pill("Per me è normale", false, { a.normal(x.pkg, true) }) }
+                }
+            }
+            h.level == Level.UNKNOWN -> Title("App in background", "Servono 2 ore a schermo spento per dirti se qualcuna consuma")
+            h.level < Level.HIGH -> IconLine(Icons.Rounded.CheckCircle, c.energy, "Nessuna app consuma di nascosto", "$pace: è normale", style = Pila.title)
+            h.maybe.isNotEmpty() -> {
+                Title("Forse è una di queste app", "$pace, più del normale. Erano attive in quel momento, ma manca il confronto con le ore in cui sono chiuse: chiudine una per un paio d'ore")
+                h.maybe.forEach { x ->
+                    AppRow(x.pkg, x.label, null, null, c.off, "Attiva per ${Fmt.duration(x.offMs)} a schermo spento", a)
+                    Box(Modifier.padding(start = 54.dp, bottom = 4.dp)) { Pill("Per me è normale", false, { a.normal(x.pkg, true) }) }
+                }
+            }
+            else -> Title("Nessuna app in vista lo spiega", "$pace, più del normale." + if (h.official) " Dai conti di Android non emerge un'app responsabile" else " Per sapere chi è serve la modalità precisa, nelle impostazioni")
         }
     }
+}
+
+private fun proof(x: Suspect) = when {
+    x.pct != null && x.wakeMs >= 30 * 60_000 -> "Di batteria, e ha tenuto sveglio il telefono per ${Fmt.duration(x.wakeMs)}"
+    x.pct != null -> "Di batteria, quasi tutta in background"
+    else -> "Quando è attiva. Alle stesse ore, da chiusa: ${Fmt.dec(x.restRate!!)}% all'ora"
 }
 
 @Composable

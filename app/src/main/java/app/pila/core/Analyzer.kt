@@ -542,6 +542,56 @@ object Analyzer {
     }
 
     /**
+     * Per ogni app con un servizio attivo, il ritmo a schermo spento con e senza di lei. Di notte e in Wi-Fi si consuma comunque
+     * meno: si confrontano solo ore simili (notte o giorno, Wi-Fi o rete mobile), pesate su quando l'app lavorava.
+     */
+    fun suspects(s: List<Sample>, service: Map<String, List<LongRange>>, fullMah: Double?, tz: TimeZone = TimeZone.getDefault(), label: (String) -> String = { it }): List<Suspect> {
+        val counter = counterUsable(s, fullMah)
+        val cal = Calendar.getInstance(tz)
+        class Bit(val a: Long, val b: Long, val ms: Long, val pct: Double, val group: Int)
+        val bits = ArrayList<Bit>()
+        intervals(s) { a, b, dt ->
+            if (!a.onBattery || a.screenOn || b.ts <= a.ts) return@intervals
+            cal.timeInMillis = a.ts
+            bits += Bit(a.ts, b.ts, dt, drop(a, b, counter), (if (cal.get(Calendar.HOUR_OF_DAY) < 8) 2 else 0) + if (a.net == Net.MOBILE) 1 else 0)
+        }
+        return service.map { (pkg, l) ->
+            val out = Outside(l)
+            val on = DoubleArray(4); val onPct = DoubleArray(4); val rest = DoubleArray(4); val restPct = DoubleArray(4)
+            for (x in bits) {
+                val free = out.share(x.a, x.b)
+                on[x.group] += x.ms * (1 - free); onPct[x.group] += x.pct * (1 - free)
+                rest[x.group] += x.ms * free; restPct[x.group] += x.pct * free
+            }
+            val g = (0..3).filter { on[it] >= COMPARE && rest[it] >= COMPARE }
+            val ms = g.sumOf { on[it] }; val restMs = g.sumOf { rest[it] }
+            if (ms < 2 * HOUR || restMs < 2 * HOUR) Suspect(pkg, label(pkg), on.sum().toLong())
+            else Suspect(pkg, label(pkg), ms.toLong(), max(0.0, g.sumOf { onPct[it] }) / (ms / HOUR), max(0.0, g.sumOf { on[it] * restPct[it] / rest[it] }) / ms * HOUR, restMs.toLong())
+        }.sortedWith(compareByDescending<Suspect> { it.extra }.thenByDescending { it.offMs })
+    }
+
+    /**
+     * La risposta alla domanda "c'è un'app che consuma di nascosto?".
+     * @param d la scarica in corso, o la settimana se è appena iniziata
+     * @param active quanto a lungo ogni app ha lavorato a schermo spento in [d]
+     * @param official i conti di Android, se ci sono: valgono più di ogni confronto
+     */
+    fun hidden(d: DrainStats, found: List<Suspect>, active: Map<String, Long>, official: List<BackgroundUse>?, apps: List<AppDrain>, normal: Set<String>): Hidden {
+        val rate = d.offRate.takeIf { d.offReady }
+        val level = classify(rate, OFF_LIMITS)
+        if (official != null) {
+            val seen = apps.associate { it.pkg to it.ms }
+            val l = official.filter { it.pkg.isNotEmpty() && it.pkg !in normal && (it.pct ?: 0.0) >= 3 && ((seen[it.pkg] ?: 0) < 10 * 60_000 || it.wakeMs >= 30 * 60_000) }
+            return Hidden(rate, level, l.take(3).map { Suspect(it.pkg, it.label, pct = it.pct, wakeMs = it.wakeMs) }, emptyList(), true)
+        }
+        val list = found.filter { it.pkg !in normal }
+        val maybe = if (level < Level.HIGH) emptyList() else list.filter { it.rate == null }.mapNotNull { x ->
+            active[x.pkg]?.takeIf { it >= HOUR && it >= d.offMs * .4 }?.let { x.copy(offMs = it) }
+        }.sortedByDescending { it.offMs }
+        return Hidden(rate, level, list.filter { it.guilty }.take(3), maybe.take(3), false)
+    }
+
+    /**
      * I tratti a schermo acceso, ognuno contato una volta sola: da [from] in poi quelli di Android, che segna l'istante esatto
      * di ogni accensione e spegnimento; prima, e nei tratti [unsure], le nostre letture.
      */
