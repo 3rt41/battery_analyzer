@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,8 +69,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val DOZE_FILL = .38f
-
 /** L'ingrandimento massimo: le letture arrivano ogni paio di minuti, più vicino non c'è altro da vedere. */
 private const val CLOSEST = 15 * 60_000L
 
@@ -86,6 +87,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val nets = remember(samples) { Analyzer.nets(samples) }
     val savers = remember(samples) { Analyzer.savers(samples) }
     val leaf = rememberVectorPainter(Icons.Rounded.Eco)
+    val moon = rememberVectorPainter(Icons.Rounded.Bedtime)
     val sel = stretches.firstOrNull { it.start == picked }
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
@@ -181,11 +183,15 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             fun all(alpha: Float) {
                 curve(samples, ::x, ::y) { use, area, line ->
                     val k = color(use, c)
-                    drawPath(area, k.copy(alpha = alpha * when (use) { Use.ON -> .34f; Use.CHARGE -> .14f; Use.OFF -> .08f }))
-                    if (use == Use.OFF) rests.forEach { r ->
-                        clipRect(left = x(r.start), right = x(r.end)) { drawPath(area, k.copy(alpha = alpha * DOZE_FILL)) }
+                    fun paint(k: Color) {
+                        drawPath(area, k.copy(alpha = alpha * if (use == Use.CHARGE) .14f else .34f))
+                        drawPath(line, k.copy(alpha = alpha), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
-                    drawPath(line, k.copy(alpha = alpha), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    if (use != Use.OFF) paint(k) else {
+                        // Doze e schermo spento hanno ognuno il suo colore, linea e sfondo: sovrapposti si confonderebbero.
+                        withTransform({ rests.forEach { r -> clipRect(left = x(r.start), top = 0f, right = x(r.end), clipOp = ClipOp.Difference) } }) { paint(k) }
+                        rests.forEach { r -> clipRect(left = x(r.start), top = 0f, right = x(r.end)) { paint(c.doze) } }
+                    }
                 }
             }
             if (sel == null) all(1f) else {
@@ -198,9 +204,9 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 }
             }
             rests.forEach { r ->
-                val t = measurer.measure("Doze", Pila.tiny.copy(color = c.ink))
+                val side = 16.dp.toPx()
                 val a = max(left, x(r.start)); val z = min(size.width, x(r.end))
-                if (z - a > t.size.width + 8.dp.toPx()) drawText(t, topLeft = Offset((a + z - t.size.width) / 2, y(0) - t.size.height - 4.dp.toPx()))
+                if (z - a > side + 4.dp.toPx()) translate((a + z - side) / 2, y(0) - side - 5.dp.toPx()) { with(moon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.ink)) } }
             }
             }
             // La rete sta in una striscia a parte. I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
@@ -226,7 +232,10 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Key(c.on, "Schermo acceso")
             Key(c.off, "Schermo spento")
-            if (rests.isNotEmpty()) Key(c.off.copy(alpha = DOZE_FILL), "Doze")
+            if (rests.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Bedtime, null, Modifier.size(16.dp), tint = c.doze)
+                Text("Doze, il telefono dorme", style = Pila.small, color = c.muted)
+            }
             if (stretches.any { it.use == Use.CHARGE }) Key(c.energy, "In carica")
             if (savers.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.Eco, null, Modifier.size(16.dp), tint = c.energy)

@@ -32,6 +32,7 @@ data class Palette(
     val muted: Color,
     val on: Color,
     val off: Color,
+    val doze: Color,
     val energy: Color,
     val high: Color,
     val severe: Color,
@@ -40,13 +41,13 @@ data class Palette(
 private val Dark = Palette(
     bg = Color(0xFF10142A), surface = Color(0xFF1A1E33), raised = Color(0xFF272D4A), line = Color(0xFF2E3454),
     ink = Color(0xFFF2F3FA), muted = Color(0xFFA3AAC8),
-    on = Color(0xFFD98A1F), off = Color(0xFF6F7DF2), energy = Color(0xFF1FA98A),
+    on = Color(0xFFD98A1F), off = Color(0xFF6F7DF2), doze = Color(0xFFC964C4), energy = Color(0xFF1FA98A),
     high = Color(0xFFF0764E), severe = Color(0xFFF04F5F),
 )
 private val Light = Palette(
     bg = Color(0xFFEEF0F7), surface = Color(0xFFFFFFFF), raised = Color(0xFFE3E6F2), line = Color(0xFFDDE1EE),
     ink = Color(0xFF151A30), muted = Color(0xFF59607F),
-    on = Color(0xFFC87812), off = Color(0xFF5562E0), energy = Color(0xFF12906F),
+    on = Color(0xFFC87812), off = Color(0xFF5562E0), doze = Color(0xFFA8439B), energy = Color(0xFF12906F),
     high = Color(0xFFD3522A), severe = Color(0xFFCB2B3E),
 )
 
