@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Eco
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
@@ -81,7 +81,7 @@ private const val FILL = .5f
 private const val DIM = .5f
 
 /** Lo spazio di una striscia sotto la curva. */
-private val LANE = 16.dp
+private val LANE = 22.dp
 
 /** L'ingrandimento massimo: le letture arrivano ogni paio di minuti, più vicino non c'è altro da vedere. */
 private const val CLOSEST = 15 * 60_000L
@@ -101,7 +101,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val nets = remember(samples) { Analyzer.nets(samples) }
     val savers = remember(samples) { Analyzer.savers(samples) }
     val lanes = (if (nets.isEmpty()) 0 else 1) + if (savers.isEmpty()) 0 else 1
-    val wifi = rememberVectorPainter(Icons.Rounded.Wifi)
+    val globe = rememberVectorPainter(Icons.Rounded.Language)
     val leaf = rememberVectorPainter(Icons.Rounded.Eco)
     val moon = rememberVectorPainter(Icons.Rounded.Bedtime)
     val sel = stretches.firstOrNull { it.start == picked }
@@ -212,36 +212,25 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 if (z - a > side + 4.dp.toPx()) translate((a + z - side) / 2, y(0) - side - 5.dp.toPx()) { with(moon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.bg)) } }
             }
             }
-            // Rete e risparmio energetico: una striscia a testa sotto la curva, con la sua icona allineata a sinistra.
-            var lane = y(0) + 13.dp.toPx()
-            val thick = 7.dp.toPx()
-            /** Una striscia arrotondata, con la sua icona: il fondo si vede dove non c'è niente da dire. */
-            fun strip(icon: VectorPainter, tint: Color, fill: () -> Unit) {
+            // Rete e risparmio energetico: una striscia a testa sotto la curva, solo colori pieni.
+            // Non si attenuano mai: devono restare uguali alla legenda.
+            var lane = y(0) + 17.dp.toPx()
+            val thick = 14.dp.toPx()
+            fun strip(icon: VectorPainter, parts: List<Band>) {
                 val side = 14.dp.toPx()
-                translate(left - side - 5.dp.toPx(), lane - side / 2) { with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(tint)) } }
-                clipPath(Path().apply { addRoundRect(RoundRect(left, lane - thick / 2, size.width, lane + thick / 2, CornerRadius(thick / 2))) }) {
+                translate(left - side - 6.dp.toPx(), lane - side / 2) { with(icon) { draw(Size(side, side), colorFilter = ColorFilter.tint(c.muted)) } }
+                clipPath(Path().apply { addRoundRect(RoundRect(left, lane - thick / 2, size.width, lane + thick / 2, CornerRadius(6.dp.toPx()))) }) {
                     drawRect(c.raised, Offset(left, lane - thick / 2), Size(w, thick))
-                    fill()
+                    for (p in parts) if (x(p.end) > left && x(p.start) < size.width) {
+                        val a = max(left, x(p.start)); val z = min(size.width, max(x(p.end), a + 2.dp.toPx()))
+                        drawRect(p.color, Offset(a, lane - thick / 2), Size(z - a, thick))
+                    }
                 }
                 lane += LANE.toPx()
             }
-            fun bar(from: Long, to: Long, k: Color, least: Float) {
-                val a = max(left, x(from)); val z = min(size.width, max(x(to), a + least))
-                fun piece(a: Float, z: Float, alpha: Float) { if (z > a) drawRect(k.copy(alpha = k.alpha * alpha), Offset(a, lane - thick / 2), Size(z - a, thick)) }
-                piece(a, z, if (sel == null) 1f else DIM)
-                if (sel != null) piece(max(a, x(sel.start)), min(z, x(sel.end)), 1f)
-            }
-            if (nets.isNotEmpty()) {
-                strip(wifi, c.mobile) {
-                // I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
-                for (n in nets.sortedBy { it.place == Place.WEAK }) if (x(n.end) > left) bar(n.start, n.end, netColor(n.place, c), if (n.place == Place.WEAK) 2.dp.toPx() else 0f)
-                }
-            }
-            if (savers.isNotEmpty()) {
-                strip(leaf, c.energy) {
-                for (v in savers) if (x(v.last) > left) bar(v.first, v.last, c.energy, 2.dp.toPx())
-                }
-            }
+            // I tratti col segnale scarso si disegnano per ultimi: anche brevi, devono vedersi.
+            if (nets.isNotEmpty()) strip(globe, nets.sortedBy { it.place == Place.WEAK }.map { Band(it.start, it.end, netColor(it.place, c)) })
+            if (savers.isNotEmpty()) strip(leaf, savers.map { Band(it.first, it.last, c.energy) })
             for (k in 0..3) {
                 val t = measurer.measure((viewA + (viewZ - viewA) * k / 3).let { if (viewZ - viewA > 25 * 3_600_000L) "${Fmt.day(it)} ${Fmt.time(it)}" else Fmt.time(it) }, axis)
                 val tx = left + w * k / 3 - if (k == 0) 0f else if (k == 3) t.size.width.toFloat() else t.size.width / 2f
@@ -260,16 +249,13 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             if (rests.isNotEmpty()) AreaKey(c.doze, "Doze, il telefono dorme", icon = Icons.Rounded.Bedtime)
             if (stretches.any { it.use == Use.CHARGE }) AreaKey(c.energy, "In carica", fill = .3f)
         }
-        if (lanes > 0) {
-            Text(if (lanes > 1) "Nelle strisce sotto la curva" else "Nella striscia sotto la curva", Modifier.padding(top = 12.dp, bottom = 6.dp), style = Pila.small, color = c.ink)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((p, l) in NETS) if (nets.any { it.place == p }) Key(netColor(p, c), l)
-                if (savers.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.Eco, null, Modifier.size(16.dp), tint = c.energy)
-                    Text("Risparmio energetico", style = Pila.small, color = c.muted)
-                }
+        if (nets.isNotEmpty()) {
+            Text("Rete", Modifier.padding(top = 16.dp, bottom = 8.dp), style = Pila.strong, color = c.ink)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (p in NETS) if (nets.any { it.place == p }) SolidKey(netColor(p, c), netName(p))
             }
         }
+        if (savers.isNotEmpty()) Box(Modifier.padding(top = 16.dp)) { SolidKey(c.energy, "Risparmio energetico", Icons.Rounded.Eco) }
     }
     if (sel != null) Happened(sel, explain)
 }
@@ -305,16 +291,21 @@ private fun AreaKey(color: Color, text: String, fill: Float = FILL, icon: ImageV
     Text(text, style = Pila.small, color = Pila.colors.muted)
 }
 
+/** Lo stesso colore pieno che si vede nella striscia. */
 @Composable
-private fun Key(color: Color, text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-    Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
-    Text(text, style = Pila.small, color = Pila.colors.muted)
+private fun SolidKey(color: Color, text: String, icon: ImageVector? = null) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = color) else Box(Modifier.size(18.dp).background(color, RoundedCornerShape(5.dp)))
+    Text(text, style = Pila.small, color = Pila.colors.ink)
 }
 
-private val NETS = listOf(Place.WIFI to "Wi-Fi", Place.MOBILE to "Dati mobili", Place.WEAK to "Segnale scarso o assente", Place.OFFLINE to "Senza rete")
+/** Un pezzo di striscia. */
+private class Band(val start: Long, val end: Long, val color: Color)
 
-/** La rete è azzurra, più viva quando costa di più; il corallo resta ai problemi. */
-private fun netColor(p: Place, c: Palette) = when (p) { Place.WIFI -> c.wifi; Place.WEAK -> c.high; Place.OFFLINE -> c.raised; else -> c.mobile }
+private val NETS = listOf(Place.WIFI, Place.MOBILE, Place.WEAK, Place.OFFLINE)
+
+private fun netName(p: Place) = when (p) { Place.WIFI -> "Wi-Fi"; Place.WEAK -> "Segnale scarso o assente"; Place.OFFLINE -> "Senza rete"; else -> "Dati mobili" }
+
+private fun netColor(p: Place, c: Palette) = when (p) { Place.WIFI -> c.wifi; Place.WEAK -> c.weak; Place.OFFLINE -> c.offline; else -> c.mobile }
 
 private fun color(use: Use, c: Palette) = when (use) { Use.ON -> c.on; Use.OFF -> c.off; Use.CHARGE -> c.energy }
 

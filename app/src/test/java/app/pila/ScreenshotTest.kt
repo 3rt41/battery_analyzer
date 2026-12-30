@@ -162,6 +162,7 @@ class ScreenshotTest {
             if (k % 3 == 1) f.run(12, 14.0, true)
         }
         f.run(60, 20.0, true).add(true)
+        f.out.replaceAll { x -> val k = (x.ts - f.out.first().ts) / 60_000; x.copy(net = if (k < 100) 3 else if (k in 200..290) 2 else 1, signal = if (k in 225..229 || k in 250..262) 1 else 3, saver = k > 420) }
         val st = Analyzer.stretches(f.out, rests, 4700.0)
         rule.mainClock.autoAdvance = false
         rule.setContent { PilaTheme(true) { androidx.compose.foundation.layout.Column { for (p in listOf(null, st.last { it.use == Use.ON && it.end < f.ts }.start)) Panel { DayChart(f.out, st, rests, f.out.first().ts, f.ts, p) } } } }

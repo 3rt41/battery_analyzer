@@ -36,6 +36,8 @@ data class Palette(
     val energy: Color,
     val wifi: Color,
     val mobile: Color,
+    val weak: Color,
+    val offline: Color,
     val high: Color,
     val severe: Color,
 )
@@ -43,13 +45,13 @@ data class Palette(
 private val Dark = Palette(
     bg = Color(0xFF10142A), surface = Color(0xFF1A1E33), raised = Color(0xFF272D4A), line = Color(0xFF2E3454),
     ink = Color(0xFFF2F3FA), muted = Color(0xFFA3AAC8),
-    on = Color(0xFFD98A1F), off = Color(0xFF6F7DF2), doze = Color(0xFFE9ECFB), energy = Color(0xFF1FA98A), wifi = Color(0xFF3A6A94), mobile = Color(0xFF5CC0EA),
+    on = Color(0xFFD98A1F), off = Color(0xFF6F7DF2), doze = Color(0xFFE9ECFB), energy = Color(0xFF1FA98A), wifi = Color(0xFF3EA6FF), mobile = Color(0xFFFFD84A), weak = Color(0xFFFF4B55), offline = Color(0xFF8E95AF),
     high = Color(0xFFF0764E), severe = Color(0xFFF04F5F),
 )
 private val Light = Palette(
     bg = Color(0xFFEEF0F7), surface = Color(0xFFFFFFFF), raised = Color(0xFFE3E6F2), line = Color(0xFFDDE1EE),
     ink = Color(0xFF151A30), muted = Color(0xFF59607F),
-    on = Color(0xFFC87812), off = Color(0xFF5562E0), doze = Color(0xFF151A30), energy = Color(0xFF12906F), wifi = Color(0xFFA5CFEA), mobile = Color(0xFF1787BD),
+    on = Color(0xFFC87812), off = Color(0xFF5562E0), doze = Color(0xFF151A30), energy = Color(0xFF12906F), wifi = Color(0xFF1573D6), mobile = Color(0xFFF0B400), weak = Color(0xFFD9263A), offline = Color(0xFFA3A9BC),
     high = Color(0xFFD3522A), severe = Color(0xFFCB2B3E),
 )
 
