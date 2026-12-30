@@ -460,7 +460,7 @@ fun ChargeScreen(s: UiState) {
                 Text(Fmt.duration(s.msToFull), style = Pila.screen, color = c.energy)
                 Text("Verso le ${Fmt.time(s.now + s.msToFull)}, a questo ritmo", style = Pila.small, color = c.muted)
             }
-            else -> Title("Al 100% tra: in stima", "Servono un paio di minuti di ricarica")
+            else -> Title("Al 100% tra: in stima", "Ancora qualche secondo")
         }
         Gap(10.dp)
         if (live.level < 100) Fact("Potenza", "${Fmt.watts(s.chargeW)} W", Fmt.chargeSpeed(s.chargeW))

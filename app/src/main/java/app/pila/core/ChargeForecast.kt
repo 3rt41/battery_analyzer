@@ -54,4 +54,34 @@ object ChargeForecast {
         }
         return ms.toLong()
     }
+
+    /** Quanta corrente accetta di solito una batteria al litio a ogni livello, in capacità all'ora: piena fino a metà, poi sempre meno. */
+    private fun accepts(level: Int) = when {
+        level < 50 -> 4.0; level < 70 -> 2.5; level < 80 -> 1.6; level < 90 -> .9; level < 95 -> .5; else -> .27
+    }
+
+    /**
+     * La stima senza ricariche passate, per esempio con una batteria appena cambiata: la velocità di adesso, che nel finale
+     * cala come in ogni batteria al litio. Più grossolana, ma c'è dopo pochi secondi.
+     * @param fullMah la capacità, per ricavare la velocità dalla corrente finché non sono scattati abbastanza punti
+     */
+    fun rough(run: List<Sample>, fullMah: Double?): Long? {
+        val now = run.lastOrNull()?.takeIf { !it.onBattery && it.level < 100 } ?: return null
+        val seen = steps(run).entries.sortedBy { it.key }.takeLast(4)
+        val recent = run.filter { now.elapsed - it.elapsed <= 5 * 60_000 }
+        // Un punto percentuale all'ora di capacità piena dura 36 secondi.
+        val pace = if (seen.size >= 3) 36_000 * seen.size / seen.sumOf { it.value }
+        else if (fullMah == null || now.elapsed - run.first().elapsed < 20_000) return null
+        else recent.map { it.currentMa }.sorted().let { it[it.size / 2] } / fullMah
+        if (pace < .02) return null
+        // Se adesso entra più del previsto, anche il finale sarà più veloce.
+        val more = maxOf(1.0, pace / accepts(now.level))
+        val entered = run.first { it.level == now.level }.elapsed
+        var ms = 0.0
+        for (l in now.level until 100) {
+            val t = 36_000 / min(pace, accepts(l) * more)
+            ms += if (l == now.level) t - min((now.elapsed - entered).toDouble(), t * .9) else t
+        }
+        return ms.toLong()
+    }
 }

@@ -671,6 +671,24 @@ class AnalyzerTest {
         assertEquals(null, ChargeForecast.toFull(emptyMap(), f.out.takeWhile { !it.onBattery }.take(20))) // mai visto una ricarica
     }
 
+    @Test fun `quanto manca al cento senza ricariche passate`() {
+        fun min(f: Fake, full: Double? = 4800.0) = ChargeForecast.rough(f.out, full)?.div(60_000.0)
+        // 80 W dal 15%: intorno ai 40 minuti. Dalla corrente, prima che scatti un solo punto.
+        val fast = Fake(t0, 15.0, 4800.0); repeat(2) { fast.add(false, plugged = 1, w = 72.0); fast.ts += 30_000 }
+        assertEquals(37.0, min(fast)!!, 6.0)
+        assertEquals(null, min(fast, null))
+        assertEquals(null, min(Fake(t0, 15.0).add(false, plugged = 1, w = 72.0)))       // appena collegato
+        // Caricatore lento, 24% all'ora: comanda lui quasi fino in fondo, dal ritmo dei punti anche senza capacità.
+        val slow = Fake(t0, 50.0).run(60, 24.0, false, plugged = 1).add(false, plugged = 1)
+        assertEquals(26 / 24.0 * 60, min(slow, null)!!, 4.0)
+        assertEquals(null, min(Fake(t0, 50.0).run(10, 5.0, false).add(false)))            // a batteria
+        assertEquals(null, min(Fake(t0, 100.0).run(10, .0, false, plugged = 1)))
+        // Avvicinandosi alla fine il tempo scende sempre.
+        val f = Fake(t0, 60.0); val left = ArrayList<Double>()
+        while (f.level < 99) { f.run(1, 60.0, false, plugged = 1); if (f.out.size > 5) min(f, 4800.0)?.let(left::add) }
+        assertTrue(left.first() > left.last() && left.last() < 5)
+    }
+
     @Test fun `schermo acceso senza nessuna app`() {
         val m = 60_000L
         val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)

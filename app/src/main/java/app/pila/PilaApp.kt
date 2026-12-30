@@ -71,14 +71,14 @@ class PilaApp : Application() {
 
     private var typical: Pair<Long, Map<Int, Double>>? = null
 
-    /** Quanto manca al 100%, dalle ricariche fatte su questo telefono; finché non bastano, la stima di Android. */
+    /** Quanto manca al 100%, dalle ricariche fatte su questo telefono; finché non bastano, la stima di Android o quella dalla velocità di adesso. */
     @Synchronized
     fun msToFull(now: Sample): Long? {
         val run = store.samples(now.ts - 12 * 3_600_000L).filter { it.elapsed < now.elapsed }.takeLastWhile { !it.onBattery } + now
         // Le ricariche passate non cambiano durante questa: si leggono una volta sola.
         val past = typical?.takeIf { it.first == run.first().ts }?.second
             ?: ChargeForecast.typical(store.samples(now.ts - 30 * 86_400_000L).filter { it.ts < run.first().ts }).also { typical = run.first().ts to it }
-        return ChargeForecast.toFull(past, run) ?: battery.msToFull()
+        return ChargeForecast.toFull(past, run) ?: battery.msToFull() ?: ChargeForecast.rough(run, health().run { fullMah ?: designMah })
     }
 
     fun health(): Health {
