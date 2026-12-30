@@ -169,6 +169,22 @@ class ScreenshotTest {
         save("1-ora-spezzato")
     }
 
+    /** Storico appena azzerato: due ore e mezza di letture devono riempire tutto il grafico, non un angolo. */
+    @Test fun `con poche letture la curva riempie il grafico`() {
+        val s = state(false, false)
+        val f = Fake(now - 140 * 60_000L, 48.0)
+        f.run(25, 16.0, true).run(30, 4.0, false).run(20, 17.0, true).run(65, 4.0, false).add(false)
+        val rests = listOf(Rest(now - 60 * 60_000L, now - 20 * 60_000L, 40 * 60_000L, 0, 1.5))
+        shot("1-ora-poche", s.copy(timeline = f.out.map(::net), stretches = Analyzer.stretches(f.out, rests, 4700.0), rests = rests, sinceFull = null, half = null), Tab.NOW)
+        rule.onNodeWithText("Ultime 24 ore").assertDoesNotExist()
+        rule.onNodeWithText("Da ${Fmt.dayTime(f.out.first().ts).lowercase()}").assertExists()
+        val use = Analyzer.stretches(f.out, rests, 4700.0).first { it.use == Use.ON }
+        rule.mainClock.autoAdvance = true
+        // Il primo tratto sta a sinistra: prima era schiacciato a destra.
+        rule.onNodeWithContentDescription("Livello della batteria", substring = true).performTouchInput { click(Offset(36.dp.toPx() + (width - 36.dp.toPx()) * .08f, height * .5f)) }
+        rule.onNodeWithText("${Fmt.time(use.start)} - ${Fmt.time(use.end)}").assertExists()
+    }
+
     @Test fun `due dita ingrandiscono la curva`() {
         val s = state(false, false)
         rule.setContent { PilaTheme(true) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { Panel { DayChart(s.timeline, s.stretches, s.rests, now - 24 * h, now) } } } }

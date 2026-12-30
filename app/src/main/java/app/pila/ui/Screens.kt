@@ -129,7 +129,9 @@ fun NowScreen(s: UiState, a: Actions) {
         val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
         var pick by rememberSaveable { mutableStateOf<String?>(null) }
         val (name, f) = ranges.firstOrNull { it.first == pick } ?: if (s.sinceFull != null) ranges.first() else ranges.last()
-        Title(if (f === s.sinceFull) "Dal ${f.level}%, ${Fmt.dayTime(f.from).lowercase()}" else "Ultime $name")
+        // Con uno storico più corto dell'intervallo il titolo dice da quando si parte davvero.
+        val first = f.samples.firstOrNull()?.ts?.takeIf { it > f.from + HOUR / 2 }
+        Title(if (f === s.sinceFull) "Dal ${f.level}%, ${Fmt.dayTime(f.from).lowercase()}" else if (first != null) "Da ${Fmt.dayTime(first).lowercase()}" else "Ultime $name")
         if (ranges.size > 1) Row(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ranges.forEach { (l, _) -> Pill(l, l == name, { pick = l }) }
         }

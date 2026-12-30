@@ -86,10 +86,17 @@ private val LANE = 22.dp
 /** L'ingrandimento massimo: le letture arrivano ogni paio di minuti, più vicino non c'è altro da vedere. */
 private const val CLOSEST = 15 * 60_000L
 
-/** Il livello tra [from] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo. */
+/** I fondi scala possibili: anche la metà deve essere un numero tondo. */
+private val TOPS = intArrayOf(20, 40, 50, 60, 80, 100)
+
+/** Il livello tra [since] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo.
+ * Se le letture cominciano dopo [since] il grafico comincia da lì, e la scala arriva appena sopra la curva: niente spazio vuoto.
+ */
 @Composable
-fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, from: Long, to: Long, start: Long? = null, explain: suspend (Stretch) -> Story? = { null }) {
+fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, since: Long, to: Long, start: Long? = null, explain: suspend (Stretch) -> Story? = { null }) {
     val c = Pila.colors
+    val from = max(since, min(samples.firstOrNull()?.ts ?: since, to - CLOSEST))
+    val ceil = remember(samples, from) { (samples.filter { it.ts >= from }.maxOfOrNull { it.level } ?: 100).let { m -> TOPS.firstOrNull { it >= m } ?: 100 } }
     var picked by remember { mutableStateOf(start) }
     val list by rememberUpdatedState(stretches)
     val whole by rememberUpdatedState(from to to)
@@ -175,9 +182,9 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             val h = size.height - (20.dp + LANE * lanes).toPx() - top
             val w = size.width - left
             fun x(ts: Long) = left + ((ts - viewA).toDouble() / max(1L, viewZ - viewA) * w).toFloat()
-            fun y(level: Int) = top + h * (1 - level / 100f)
+            fun y(level: Int) = top + h * (1 - level / ceil.toFloat())
 
-            for (v in intArrayOf(0, 50, 100)) {
+            for (v in intArrayOf(0, ceil / 2, ceil)) {
                 drawLine(c.line, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
                 val t = measurer.measure("$v%", axis)
                 drawText(t, topLeft = Offset(0f, y(v) - t.size.height / 2))
