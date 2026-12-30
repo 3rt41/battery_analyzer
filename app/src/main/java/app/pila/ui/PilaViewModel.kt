@@ -19,7 +19,6 @@ import app.pila.core.Health
 import app.pila.core.Fmt
 import app.pila.core.LevelCheck
 import app.pila.core.LiveLevel
-import app.pila.core.OwnCost
 import app.pila.core.Rest
 import app.pila.core.Situation
 import app.pila.core.Story
@@ -88,7 +87,6 @@ data class UiState(
     val habits: Habits? = null,
     /** Le ricariche vere, dalla più recente. */
     val charges: List<ChargeLog> = emptyList(),
-    val cost: OwnCost? = null,
     val normal: List<NormalApp> = emptyList(),
     /** Percentuale con i decimali, solo mentre sale. */
     val rising: LiveLevel? = null,
@@ -350,7 +348,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                 check = full?.let { LevelCheck.of(checked, it) },
                 sessions = sessions, charges = Analyzer.charges(all, full).take(12),
                 days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
-                habits = Analyzer.habits(all), cost = pila.ownCost(), sinceFull = sinceFull, situations = Analyzer.situations(all, full), half = curve(now - DAY / 2, 0), unplugged = Analyzer.unplugged(all, full), slipped = all.takeLastWhile { it.onBattery }.sumOf { it.slip },
+                habits = Analyzer.habits(all), sinceFull = sinceFull, situations = Analyzer.situations(all, full), half = curve(now - DAY / 2, 0), unplugged = Analyzer.unplugged(all, full), slipped = all.takeLastWhile { it.onBattery }.sumOf { it.slip },
                 normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
             )
         }

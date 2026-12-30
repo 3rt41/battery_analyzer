@@ -203,9 +203,7 @@ data class Rest(val start: Long, val end: Long, val deepMs: Long, val lightMs: L
 }
 
 /** Tempo di processore usato da Pila in [ms] trascorsi in background. */
-data class OwnCost(val cpuMs: Long, val ms: Long) {
-    val share get() = if (ms < 10 * 60_000) null else cpuMs.toDouble() / ms
-}
+data class OwnCost(val cpuMs: Long, val ms: Long)
 
 enum class Use { ON, OFF, CHARGE }
 
