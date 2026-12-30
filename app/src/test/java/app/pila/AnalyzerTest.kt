@@ -8,6 +8,7 @@ import app.pila.core.DozeMark
 import app.pila.core.ChargeForecast
 import app.pila.core.Episode
 import app.pila.core.Slips
+import app.pila.core.Smooth
 import app.pila.core.Intake
 import app.pila.core.Place
 import app.pila.core.Net
@@ -732,6 +733,33 @@ class AnalyzerTest {
         assertEquals(Fit.CANT_TELL, fit(14.0, temp = 410)); assertEquals(Fit.WIRELESS, fit(12.0, plug = 4)); assertEquals(Fit.CHARGER_OK, fit(20.0, offered = 45.0))
         assertEquals("USB-C PD con PPS da 45 W", ChargeAdvisor.advice(p).charger)
         assertEquals("USB-C PD con PPS da 30 W", ChargeAdvisor.advice(p.copy(maxW = 27)).charger)
+    }
+
+    @Test fun `la curva non fa gradini e resta sulla lettura`() {
+        val f = Fake(0, 48.3).run(90, 10.0, true).run(300, 1.0, false).run(60, 16.0, true)
+        val c = Smooth(f.out)
+        for (s in f.out) assertEquals(s.level.toDouble(), c.at(s.ts), 1.0)
+        val v = (0..f.out.last().ts step 60_000L).map(c::at)
+        assertTrue(v.zipWithNext().all { (a, b) -> b < a })                 // scende sempre: nessun gradino piatto
+        assertTrue(v.zipWithNext().all { (a, b) -> a - b < .5 })            // e nessuno scatto
+        assertTrue(f.out.zipWithNext().any { (a, b) -> a.level != b.level })
+    }
+
+    @Test fun `la curva tiene crolli, inversioni e vuoti`() {
+        val f = Fake(0, 60.0).run(30, 6.0, true)
+        val before = f.ts; f.level -= 20
+        f.run(30, 6.0, true)
+        val c = Smooth(f.out)
+        assertTrue(c.at(before - 60_000) - c.at(before) > 19)               // il crollo resta un crollo
+        val g = Fake(0, 20.5).run(20, 30.0, false, plugged = 1).run(60, 5.0, true)
+        val top = g.out.maxOf { it.level }
+        val s = Smooth(g.out)
+        assertTrue((0..g.out.last().ts step 30_000L).maxOf(s::at) in top - .01..top + .5)
+        val h = Fake(0, 50.0).run(10, 6.0, true); h.ts += 3_600_000; h.level = 30.0; h.add(true, gap = true).run(10, 6.0, true)
+        val k = Smooth(h.out)
+        assertEquals(49.0, k.at(20 * 60_000L), 1.0)
+        assertEquals(30.0, k.at(h.out.first { it.gap }.ts), 1.0)
+        assertEquals(70.0, Smooth(Fake(0, 70.0).add(true).out).at(5), .001)
     }
 
     @Test fun `riconosce OPPO Find X5`() {

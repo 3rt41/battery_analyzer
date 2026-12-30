@@ -68,6 +68,7 @@ import app.pila.core.Fmt
 import app.pila.core.Place
 import app.pila.core.Rest
 import app.pila.core.Sample
+import app.pila.core.Smooth
 import app.pila.core.Story
 import app.pila.core.Stretch
 import app.pila.core.Use
@@ -107,6 +108,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val days = to - from > 25 * 3_600_000L
     val nets = remember(samples) { Analyzer.nets(samples) }
     val savers = remember(samples) { Analyzer.savers(samples) }
+    val smooth = remember(samples) { Smooth(samples) }
     val lanes = (if (nets.isEmpty()) 0 else 1) + if (savers.isEmpty()) 0 else 1
     val globe = rememberVectorPainter(Icons.Rounded.Language)
     val leaf = rememberVectorPainter(Icons.Rounded.Eco)
@@ -182,7 +184,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             val h = size.height - (20.dp + LANE * lanes).toPx() - top
             val w = size.width - left
             fun x(ts: Long) = left + ((ts - viewA).toDouble() / max(1L, viewZ - viewA) * w).toFloat()
-            fun y(level: Int) = top + h * (1 - level / ceil.toFloat())
+            fun y(level: Number) = top + h * (1 - min(1f, level.toFloat() / ceil))
 
             for (v in intArrayOf(0, ceil / 2, ceil)) {
                 drawLine(c.line, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
@@ -191,7 +193,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
             }
             clipRect(left = if (zoom == null) 0f else left, right = if (zoom == null) size.width + 4.dp.toPx() else size.width) {
             fun all(alpha: Float) {
-                curve(samples, ::x, ::y) { use, area, line ->
+                curve(samples, smooth, ::x, ::y) { use, area, line ->
                     val k = color(use, c)
                     fun paint(k: Color) {
                         drawPath(area, k.copy(alpha = alpha * if (use == Use.CHARGE) .3f else FILL))
@@ -208,7 +210,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                 all(DIM)
                 val a = x(sel.start); val z = max(x(sel.end), a + 2.dp.toPx())
                 clipRect(left = a, right = z) { all(1f) }
-                for ((px, l) in listOf(a to sel.fromLevel, z to sel.toLevel)) {
+                for ((px, l) in listOf(a to smooth.at(sel.start), z to smooth.at(sel.end))) {
                     drawCircle(c.surface, 6.dp.toPx(), Offset(px, y(l)))
                     drawCircle(color(sel.use, c), 4.dp.toPx(), Offset(px, y(l)))
                 }
@@ -330,15 +332,24 @@ private fun rate(s: Stretch): String? {
 private fun detail(s: Stretch) = "${name(s)} ${Fmt.duration(if (s.use == Use.ON) s.onMs else s.end - s.start)}" + if (s.dozeMs > 0) ", in doze ${Fmt.duration(s.dozeMs)}" else ""
 
 /** Un tracciato per ogni pezzo continuo con lo stesso stato: i vuoti di misura restano vuoti. */
-private fun DrawScope.curve(s: List<Sample>, x: (Long) -> Float, y: (Int) -> Float, draw: (Use, Path, Path) -> Unit) {
+private fun DrawScope.curve(s: List<Sample>, level: Smooth, x: (Long) -> Float, y: (Number) -> Float, draw: (Use, Path, Path) -> Unit) {
     fun use(a: Sample) = if (!a.onBattery) Use.CHARGE else if (a.screenOn) Use.ON else Use.OFF
+    /** Da una lettura alla successiva a passi di pochi punti, solo dove si vede. */
+    fun Path.follow(a: Long, b: Long) {
+        val xa = x(a); val xb = x(b)
+        if (xb > 0 && xa < size.width) {
+            val n = min(400, ((xb - xa) / 2.dp.toPx()).toInt())
+            for (k in 1..n) (a + (b - a) * k / (n + 1)).let { lineTo(x(it), y(level.at(it))) }
+        }
+        lineTo(xb, y(level.at(b)))
+    }
     var i = 0
     while (i < s.lastIndex) {
         if (s[i + 1].gap) { i++; continue }
         val u = use(s[i])
-        val line = Path().apply { moveTo(x(s[i].ts), y(s[i].level)) }
+        val line = Path().apply { moveTo(x(s[i].ts), y(level.at(s[i].ts))) }
         var j = i
-        while (j < s.lastIndex && !s[j + 1].gap && use(s[j]) == u) { j++; line.lineTo(x(s[j].ts), y(s[j].level)) }
+        while (j < s.lastIndex && !s[j + 1].gap && use(s[j]) == u) { line.follow(s[j].ts, s[j + 1].ts); j++ }
         val area = Path().apply { addPath(line); lineTo(x(s[j].ts), y(0)); lineTo(x(s[i].ts), y(0)); close() }
         draw(u, area, line)
         i = j
