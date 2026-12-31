@@ -290,6 +290,8 @@ class ScreenshotTest {
         f.level = 45.0
         f.run(14, 150.0, false, plugged = 1, watts = { 27.0 }).run(25, 48.0, false, plugged = 1, watts = { 9.0 }).run(40, 3.0, true).add(true)
         shot("3-ricarica-tempi", state(false, false).copy(live = f.out.last(), charges = Analyzer.charges(f.out, 4700.0)), Tab.CHARGE)
+        rule.onNodeWithText("Ultima ricarica", substring = true).assertExists()
+        rule.onNodeWithText("Le tue ricariche").assertDoesNotExist()
     }
     @Test fun ricaricaStimata() = shot("3-ricarica-stimata", state(false, true).let { s ->
         s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))

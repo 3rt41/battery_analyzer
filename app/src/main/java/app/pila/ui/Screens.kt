@@ -485,21 +485,19 @@ fun ChargeScreen(s: UiState) {
     }
     if (shown != null && !doubtful) PowerChart(if (s.charging) "Potenza di questa ricarica" else "Potenza dell'ultima ricarica", shown)
 
-    if (s.charges.isNotEmpty()) ChargeTimes(s.charges, s.charging && cur != null && s.charges.first().session.end == cur.end)
+    if (s.charges.isNotEmpty()) ChargeTimes(s.charges.first(), s.charging && cur != null && s.charges.first().session.end == cur.end)
 }
 
-/** Quanto ci mette a caricarsi: una ricarica alla volta, scelta dall'elenco. */
+/** Quanto ci mette a caricarsi: la ricarica in corso, o l'ultima. */
 @Composable
-private fun ChargeTimes(list: List<ChargeLog>, live: Boolean) {
+private fun ChargeTimes(x: ChargeLog, live: Boolean) {
     val c = Pila.colors
-    var pick by rememberSaveable { mutableStateOf<Long?>(null) }
-    val x = list.firstOrNull { it.session.start == pick } ?: list.first()
     val t = x.total
     val best = x.steps.maxBy { it.perMinute }
     Panel {
         Title(
             "Dal ${t.from} al ${t.to}% in ${Fmt.duration(t.ms)}",
-            if (live && x === list.first()) "Ricarica in corso" else (if (x === list.first()) "Ultima ricarica, " else "Ricarica di ") + Fmt.dayTime(x.session.start).lowercase(),
+            if (live) "Ricarica in corso" else "Ultima ricarica, " + Fmt.dayTime(x.session.start).lowercase(),
         )
         Gap(6.dp)
         x.steps.forEach { p ->
@@ -514,27 +512,6 @@ private fun ChargeTimes(list: List<ChargeLog>, live: Boolean) {
         }
     }
     if (x.decades.size >= 3) Decades(x.decades, x.estimated)
-    if (list.size > 1) Panel {
-        Title("Le tue ricariche", "Toccane una per vedere i suoi tempi")
-        Gap(6.dp)
-        list.take(8).forEach { r ->
-            val on = r === x
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { pick = r.session.start }.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Dot(if (on) c.energy else c.raised)
-                Column(Modifier.weight(1f)) {
-                    Text("Da ${r.total.from} a ${r.total.to}%", style = Pila.body, color = c.ink)
-                    Text(Fmt.dayTime(r.session.start), style = Pila.small, color = c.muted)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(Fmt.duration(r.total.ms), style = Pila.strong, color = c.ink)
-                    Text("${Fmt.dec(r.total.perMinute)}% al minuto", style = Pila.small, color = c.muted)
-                }
-            }
-        }
-    }
 }
 
 /** Il confronto tra i watt del telefono e quelli che spiegano la salita della percentuale. */
