@@ -242,10 +242,15 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "it-w400dp-h3600dp-xhdpi")
     fun oreDiSchermo() {
         shot("2-consumi-schermo", state(true, false), Tab.DRAIN)
+        rule.onNodeWithText("13:00 - 13:50").assertDoesNotExist() // chiusi finché non si toccano
+        rule.onNodeWithText("Totale").assertDoesNotExist()
+        rule.mainClock.autoAdvance = true // ogni tocco ha effetto prima del successivo
+        rule.onNodeWithText("I tratti più lunghi").performClick()
+        rule.onNodeWithText("App per app").performClick()
+        rule.onNodeWithText("Totale").assertExists()
         rule.onNodeWithText("13:00 - 13:50").assertExists() // solo tra i tratti più lunghi
         rule.onAllNodesWithText("Instagram").onFirst().performClick() // in "Ore di schermo", prima di "App a schermo"
         rule.onNodeWithText("Altre 2 app").performClick()
-        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("13:00:00 - 13:50:00").assertExists()
         save("2-consumi-app")
     }

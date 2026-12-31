@@ -374,15 +374,20 @@ private fun DayDetail(d: DayScreen, names: Map<String, String>) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (h in listOf("0:00", "6:00", "12:00", "18:00", "24:00")) Text(h, style = Pila.tiny, color = c.muted)
     }
+    // Il dettaglio resta chiuso: chi lo vuole lo apre, e rimane aperto cambiando giorno.
+    var stretches by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var byApp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Spacer(Modifier.height(12.dp))
     if (d.longest.isNotEmpty()) {
-        Text("I tratti più lunghi", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
-        for (x in d.longest) Fact(
+        Section("I tratti più lunghi", stretches) { stretches = !stretches }
+        if (stretches) for (x in d.longest) Fact(
             "${Fmt.time(x.at.first)} - ${Fmt.time(x.at.last)}", Fmt.duration(x.ms),
             listOf(x.pkg?.let { names[it] ?: it } ?: "Nessuna app", x.pct?.let { "${Fmt.dec(it)}% di batteria" } ?: "in carica").joinToString(", "),
         )
     }
     if (d.apps.isEmpty()) return
-    Text("App per app", Modifier.padding(top = 20.dp, bottom = 4.dp), style = Pila.strong, color = c.ink)
+    Section("App per app", byApp) { byApp = !byApp }
+    if (!byApp) return
     // Tutte quelle che pesano almeno 10 minuti, e comunque le prime tre: le altre si aprono con un tocco.
     val (top, rest) = d.apps.withIndex().partition { (i, x) -> i < 3 || x.second >= 10 * 60_000 }
     var all by remember(d.dayStart) { mutableStateOf(false) }
@@ -421,16 +426,22 @@ private fun AppRow(name: String, ms: Long, times: List<LongRange>) {
     }
 }
 
-/** @param open null se non c'è niente da aprire */
 @Composable
-private fun Expandable(name: String, ms: Long, open: Boolean?, onClick: () -> Unit) {
+private fun Section(name: String, open: Boolean, onClick: () -> Unit) = Expandable(name, null, open, onClick)
+
+/**
+ * @param ms null per il titolo di una sezione
+ * @param open null se non c'è niente da aprire
+ */
+@Composable
+private fun Expandable(name: String, ms: Long?, open: Boolean?, onClick: () -> Unit) {
     val c = Pila.colors
     Row(
         Modifier.fillMaxWidth().clickable(enabled = open != null, onClickLabel = if (open == true) "Chiudi" else "Apri", onClick = onClick).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(Fmt.exact(ms), style = Pila.strong, color = c.ink)
+        Text(name, Modifier.weight(1f), style = if (ms == null) Pila.strong else Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (ms != null) Text(Fmt.exact(ms), style = Pila.strong, color = c.ink)
         Canvas(Modifier.padding(start = 12.dp).size(10.dp, 6.dp)) {
             if (open == null) return@Canvas
             val (a, b) = if (open) size.height to 0f else 0f to size.height
