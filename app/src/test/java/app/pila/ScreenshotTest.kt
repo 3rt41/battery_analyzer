@@ -93,10 +93,21 @@ class ScreenshotTest {
     }
 
     private fun hid(h: Hidden) = state(false, false).copy(hidden = h)
-    @Test fun nascosto() = shot("2-nascosto", hid(Hidden(4.7, Level.SEVERE, listOf(Suspect("l", "Levetta", 7 * h, 4.9, 1.2, 9 * h)), emptyList(), false)), Tab.DRAIN)
+    @Test fun nascosto() {
+        shot("2-nascosto", hid(Hidden(4.7, Level.SEVERE, listOf(Suspect("l", "Levetta", 7 * h, 4.9, 1.2, 9 * h)), emptyList(), false)), Tab.DRAIN)
+        assertTop("Un'app consuma a schermo spento", "Consumo medio all'ora")
+    }
     @Test fun nascostoOra() = shot("1-ora-nascosto", hid(Hidden(4.7, Level.SEVERE, listOf(Suspect("l", "Levetta", 7 * h, 4.9, 1.2, 9 * h)), emptyList(), false)), Tab.NOW)
     @Test fun nascostoForse() = shot("2-nascosto-forse", hid(Hidden(4.7, Level.SEVERE, emptyList(), listOf(Suspect("l", "Levetta", 6 * h), Suspect("m", "MacroDroid", 4 * h)), false)), Tab.DRAIN, dark = false)
-    @Test fun nascostoNo() = shot("2-nascosto-no", hid(Hidden(1.1, Level.NORMAL, emptyList(), emptyList(), false)), Tab.DRAIN)
+    @Test fun nascostoNo() {
+        shot("2-nascosto-no", hid(Hidden(1.1, Level.NORMAL, emptyList(), emptyList(), false)), Tab.DRAIN)
+        assertTop("App a schermo", "Nessuna app consuma di nascosto")
+    }
+    /** [first] sta più in alto di [then]. */
+    private fun assertTop(first: String, then: String) {
+        fun top(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertTrue(top(first) < top(then))
+    }
 
     @Test fun ora() = shot("1-ora", state(false, false), Tab.NOW)
     @Test fun oraCaricaDecimali() = shot("1-ora-decimali", state(false, true).let { it.copy(rising = LiveLevel(it.live!!.level, it.live!!.level + .42, 1.23, System.currentTimeMillis() + 3_600_000)) }, Tab.NOW)

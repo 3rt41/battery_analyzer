@@ -247,7 +247,9 @@ fun DrainScreen(s: UiState, a: Actions) {
         RateScale("Schermo acceso", c.on, r.judged.onRate, r.judged.onReady, Analyzer.ON_LIMITS, "mezz'ora", r.spared.first, r.stats.onRate, week)
         RateScale("Schermo spento", c.off, r.judged.offRate, r.judged.offReady, Analyzer.OFF_LIMITS, "2 ore", r.spared.second, r.stats.offRate, week)
     }
-    s.hidden?.let { HiddenDrain(it, a) }
+    // Se c'è un'app da guardare si dice subito; se va tutto bene basta saperlo in fondo, dopo le app.
+    val alert = s.hidden?.let { it.guilty.isNotEmpty() || it.level >= Level.HIGH } == true
+    if (alert) HiddenDrain(s.hidden!!, a)
     Situations(s.situations, s.habits?.days ?: 1)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
@@ -282,6 +284,7 @@ fun DrainScreen(s: UiState, a: Actions) {
             }
         }
     }
+    if (!alert) s.hidden?.let { HiddenDrain(it, a) }
     if (r.background.firstOrNull()?.mah != null) Advanced(r, a)
 }
 
