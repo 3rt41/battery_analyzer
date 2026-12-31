@@ -243,7 +243,7 @@ class ScreenshotTest {
     fun oreDiSchermo() {
         shot("2-consumi-schermo", state(true, false), Tab.DRAIN)
         rule.onNodeWithText("13:00 - 13:50").assertExists() // solo tra i tratti più lunghi
-        rule.onAllNodesWithText("Instagram").onLast().performClick()
+        rule.onAllNodesWithText("Instagram").onFirst().performClick() // in "Ore di schermo", prima di "App a schermo"
         rule.onNodeWithText("Altre 2 app").performClick()
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithText("13:00:00 - 13:50:00").assertExists()
@@ -267,6 +267,8 @@ class ScreenshotTest {
         val l = listOf(BackgroundUse("t", "TikTok", mah = 310.0, pct = 7.0), BackgroundUse("i", "Intesa Sanpaolo", mah = 128.0, pct = 2.9))
         shot("2-consumi-avanzate-chiuse", s.copy(selected = s.selected!!.copy(background = l)), Tab.DRAIN)
         rule.onNodeWithText("Conti di Android").assertDoesNotExist()
+        fun top(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertTrue(top("Ore di schermo") < top("App a schermo") && top("App a schermo") < top("Avanzate"))
         rule.mainClock.autoAdvance = true
         rule.onNodeWithText("Avanzate").performScrollTo().performClick()
         rule.onNodeWithText("Conti di Android").assertExists()

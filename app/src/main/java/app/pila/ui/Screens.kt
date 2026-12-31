@@ -249,6 +249,17 @@ fun DrainScreen(s: UiState, a: Actions) {
     }
     s.hidden?.let { HiddenDrain(it, a) }
     Situations(s.situations, s.habits?.days ?: 1)
+    if (s.days.any { it.ms > 0 }) Panel {
+        Title("Ore di schermo")
+        s.unplugged?.takeIf { it.onMs + it.offMs >= 60_000 }?.let { u ->
+            val at = if (u.from >= s.days.last().dayStart) "alle ${Fmt.time(u.from)}" else Fmt.dayTime(u.from).lowercase()
+            Text("Da quando hai staccato il cavo, $at", Modifier.padding(top = 2.dp, bottom = 6.dp), style = Pila.small, color = Pila.colors.muted)
+            Fact("Acceso", Fmt.duration(u.onMs))
+            Fact("Spento", Fmt.duration(u.offMs))
+            Text("Giorno per giorno", Modifier.padding(top = 20.dp), style = Pila.strong, color = Pila.colors.ink)
+        }
+        DayBars(s.days, s.names)
+    }
     Panel {
         Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
         when {
@@ -270,17 +281,6 @@ fun DrainScreen(s: UiState, a: Actions) {
                 }
             }
         }
-    }
-    if (s.days.any { it.ms > 0 }) Panel {
-        Title("Ore di schermo")
-        s.unplugged?.takeIf { it.onMs + it.offMs >= 60_000 }?.let { u ->
-            val at = if (u.from >= s.days.last().dayStart) "alle ${Fmt.time(u.from)}" else Fmt.dayTime(u.from).lowercase()
-            Text("Da quando hai staccato il cavo, $at", Modifier.padding(top = 2.dp, bottom = 6.dp), style = Pila.small, color = Pila.colors.muted)
-            Fact("Acceso", Fmt.duration(u.onMs))
-            Fact("Spento", Fmt.duration(u.offMs))
-            Text("Giorno per giorno", Modifier.padding(top = 20.dp), style = Pila.strong, color = Pila.colors.ink)
-        }
-        DayBars(s.days, s.names)
     }
     if (r.background.firstOrNull()?.mah != null) Advanced(r, a)
 }
