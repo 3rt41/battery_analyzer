@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.pila.core.Confidence
 import app.pila.core.CellLayout
 import app.pila.core.Fmt
 import app.pila.core.PhoneSpec
@@ -69,7 +70,13 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         Panel {
             Title("Batteria")
             Gap(4.dp)
-            Fact("Stato", h.percent?.let { "$it%" } ?: "Da misurare", if (h.percent == null) "Serve una ricarica di almeno 25 punti" else null)
+            // Una ricarica sola può sbagliare di parecchi punti: finché sono poche il numero non si dà per certo.
+            val early = h.percent != null && h.confidence != Confidence.OFFICIAL && h.measures < 3
+            Fact(
+                "Stato", h.percent?.let { if (early) "circa $it%" else "$it%" } ?: "Da misurare",
+                if (h.percent == null) "Serve una ricarica di almeno 25 punti"
+                else if (early) "Prima stima, da ${if (h.measures == 1) "una ricarica sola" else "due ricariche"}. Diventa affidabile dalla terza" else null,
+            )
             val full = h.fullMah
             val design = h.designMah
             if (full != null && design != null) CapacityBar(s.live?.level, full, design)

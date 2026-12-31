@@ -150,7 +150,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check) +
             screens(all, System.currentTimeMillis(), pila.usage.granted()).second +
             "Risparmio energetico: ${if (pila.battery.saver()) "acceso" else "spento"}, letture col risparmio ${all.count { it.saver }}\n" +
-            "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.size} letture, ${pila.store.doze().size} passaggi di doze\n"
+            "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.count { it.ts > System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) }} letture dall'avvio, ${all.size} in tutto, ${pila.store.doze().size} passaggi di doze\n"
     }
 
     /** Da tenere attiva solo con l'app visibile. */

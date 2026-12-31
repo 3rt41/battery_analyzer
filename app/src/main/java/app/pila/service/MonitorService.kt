@@ -179,7 +179,8 @@ class MonitorService : Service() {
     private fun schedule() {
         handler.removeCallbacks(tick)
         val s = last ?: return
-        if (!s.onBattery) handler.postDelayed(tick, 30_000) else if (s.screenOn || s.dark) handler.postDelayed(tick, 120_000)
+        // A schermo spento nessuno guarda: gli scatti di livello li annuncia già Android, e a carica finita non c'è più niente da misurare.
+        if (!s.onBattery) handler.postDelayed(tick, if (s.screenOn) 30_000 else if (s.level < 100) 90_000 else 300_000) else if (s.screenOn || s.dark) handler.postDelayed(tick, 120_000)
     }
 
     /** Confronta le letture del telefono con la salita del livello: decide se raddoppiarle, e se fidarsene. */

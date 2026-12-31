@@ -278,6 +278,10 @@ class ScreenshotTest {
     }, Tab.CHARGE)
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
+    @Test fun impostazioniPrimaStima() {
+        shot("5-impostazioni-prima", state(false, false).let { it.copy(health = it.health!!.copy(percent = 90, fullMah = 4337.0, designMah = 4800.0, confidence = app.pila.core.Confidence.PRELIMINARY, measures = 1)) }, Tab.NOW, settings = true)
+        rule.onNodeWithText("circa 90%").assertExists()
+    }
     @Test fun impostazioniUsurata() = shot("5-impostazioni-usurata", state(false, false).let { it.copy(health = it.health!!.copy(percent = 64, fullMah = 3065.0, designMah = 4800.0)) }, Tab.NOW, dark = false, settings = true)
 
     private fun first(): UiState {
