@@ -73,7 +73,7 @@ class BatteryReader(private val ctx: Context, private val prefs: Prefs) {
     }
 
     /** Android Auto attivo, dal punto d'accesso pubblico che usa anche la libreria CarConnection. */
-    private fun inCar(): Boolean = runCatching {
+    fun inCar(): Boolean = runCatching {
         ctx.contentResolver.query(Uri.parse("content://androidx.car.app.connection"), arrayOf("CarConnectionState"), null, null, null)
             ?.use { it.moveToFirst() && it.getInt(0) == 2 }
     }.getOrNull() == true

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -181,6 +183,7 @@ private fun outlook(s: UiState): String {
     val live = s.live!!
     if (s.charging) return when {
         live.level >= 100 -> "Puoi staccare il caricatore"
+        s.stalled -> if (s.car) "Non sale: Android Auto usa quasi tutto" else "La carica non sale"
         s.msToFull != null -> "Al 100% tra ${Fmt.duration(s.msToFull)}" + (s.rising?.takeIf { it.perMinute > 0 }?.let { ", +${Fmt.dec2(it.perMinute)}% al minuto" } ?: "")
         s.rising != null && s.rising.perMinute > 0 -> "+${Fmt.dec2(s.rising.perMinute)}% al minuto"
         else -> "Ricarica ${Fmt.chargeSpeed(s.chargeW).lowercase()}"
@@ -268,7 +271,6 @@ fun DrainScreen(s: UiState, a: Actions) {
             }
         }
     }
-    if (r.background.isNotEmpty()) Background(r, a)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         s.unplugged?.takeIf { it.onMs + it.offMs >= 60_000 }?.let { u ->
@@ -280,6 +282,7 @@ fun DrainScreen(s: UiState, a: Actions) {
         }
         DayBars(s.days, s.names)
     }
+    if (r.background.firstOrNull()?.mah != null) Advanced(r, a)
 }
 
 /** Quanto costa in media un'ora, a seconda di rete e segnale. */
@@ -349,17 +352,23 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
     if (judge && rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
 }
 
+/** I conti grezzi, per chi vuole vederli: la conclusione è già in [HiddenDrain]. */
 @Composable
-private fun Background(r: DrainReport, a: Actions) {
+private fun Advanced(r: DrainReport, a: Actions) {
     val c = Pila.colors
-    val list = r.background
-    val d = r.stats
-    if (list.first().mah != null) {
-        val hours = d.totalMs / DrainStats.HOUR
-        Panel {
-            Title("Conti di Android", "Consumo di ogni app dall'ultima carica completa, background incluso")
-            val top = list.maxOf { it.mah!! }
-            list.take(6).forEach { b ->
+    var open by rememberSaveable { mutableStateOf(false) }
+    Panel(onClick = { open = !open }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Avanzate", Modifier.weight(1f), style = Pila.title, color = c.ink)
+            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Chiudi" else "Apri", tint = c.muted)
+        }
+        if (open) {
+            val d = r.stats
+            val hours = d.totalMs / DrainStats.HOUR
+            Text("Conti di Android", Modifier.padding(top = 14.dp), style = Pila.strong, color = c.ink)
+            Text("Consumo di ogni app dall'ultima carica completa, background incluso", style = Pila.small, color = c.muted)
+            val top = r.background.maxOf { it.mah!! }
+            r.background.take(6).forEach { b ->
                 val pct = b.pct
                 AppRow(
                     b.pkg, b.label, if (pct != null && hours >= .5) "${Fmt.dec(pct / hours)}% all'ora" else "${Fmt.int(b.mah!!)} mAh",
@@ -367,7 +376,6 @@ private fun Background(r: DrainReport, a: Actions) {
                 )
             }
         }
-        return
     }
 }
 
@@ -455,6 +463,10 @@ fun ChargeScreen(s: UiState) {
         val cents = livePercent(live.level, s.rising)
         when {
             live.level >= 100 -> Title("Carica completa", "Puoi staccare il caricatore")
+            s.stalled -> Title(
+                "La carica non sale",
+                if (s.car) "Android Auto usa quasi tutta l'energia che arriva dalla presa" else "Il telefono usa quasi tutta l'energia che entra, oppure la ricarica è in pausa",
+            )
             s.msToFull != null -> {
                 Text("Al 100% tra", style = Pila.body, color = c.muted)
                 Text(Fmt.duration(s.msToFull), style = Pila.screen, color = c.energy)

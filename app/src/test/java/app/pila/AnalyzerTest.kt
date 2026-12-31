@@ -689,6 +689,18 @@ class AnalyzerTest {
         assertTrue(left.first() > left.last() && left.last() < 5)
     }
 
+    @Test fun `collegata ma la carica non sale`() {
+        fun run(level: Double, rate: Double, min: Int, w: Double) = Fake(t0, level).run(min, rate, false, plugged = 1, watts = { w }).out
+        assertTrue(ChargeForecast.stalled(run(60.0, 1.0, 20, .2), 4400.0))             // in auto: entra quanto esce
+        assertTrue(!ChargeForecast.stalled(run(60.0, 1.0, 2, .2), 4400.0))             // troppo presto
+        assertTrue(!ChargeForecast.stalled(run(60.0, 18.0, 20, 3.0), 4400.0))          // lenta ma sale
+        assertTrue(!ChargeForecast.stalled(run(60.0, 60.0, 20, .2), 4400.0))           // corrente non credibile, il livello sale
+        assertTrue(!ChargeForecast.stalled(run(97.0, 1.0, 20, .2), 4400.0))            // finale
+        assertTrue(!ChargeForecast.stalled(Fake(t0, 60.0).run(20, 1.0, false).out, 4400.0)) // a batteria
+        // Una ricarica ferma non insegna i tempi delle prossime.
+        assertTrue(ChargeForecast.typical(run(60.0, 2.0, 200, .2) + Fake(t0 + 300 * 60_000L, 66.0).run(5, 5.0, false).out).isEmpty())
+    }
+
     @Test fun `schermo acceso senza nessuna app`() {
         val m = 60_000L
         val lit = listOf(t0..t0 + 82 * m, t0 + 100 * m..t0 + 130 * m)

@@ -6,6 +6,21 @@ import kotlin.math.min
 /** Quanto manca al 100%: le ricariche passate danno la forma, i minuti appena trascorsi dicono se questa va più piano o più forte. */
 object ChargeForecast {
     private const val RECENT = 10
+    /** Un punto che impiega di più non è una ricarica lenta: il telefono stava usando quello che entrava. */
+    private const val STALLED_POINT = 15 * 60_000.0
+
+    /**
+     * Collegato ma fermo: entra appena quello che il telefono consuma, come in auto con il navigatore, o la ricarica è in
+     * pausa. Allora un tempo al 100% non ha senso. Vicino alla fine la corrente è bassa comunque, e non vale.
+     */
+    fun stalled(run: List<Sample>, fullMah: Double?): Boolean {
+        val now = run.lastOrNull() ?: return false
+        if (now.onBattery || now.level >= 95 || fullMah == null || now.elapsed - run.first().elapsed < 3 * 60_000) return false
+        val flow = run.filter { now.elapsed - it.elapsed <= 5 * 60_000 }.map { it.currentMa }.sorted().let { it[it.size / 2] }
+        // Se il livello sale davvero, la corrente letta non è credibile.
+        val before = run.first { now.elapsed - it.elapsed <= 10 * 60_000 }
+        return flow < fullMah * .05 && now.level - before.level <= 1
+    }
 
     /** Millisecondi per passare da ogni livello al successivo, in una sola ricarica. */
     private fun steps(run: List<Sample>): Map<Int, Double> {
@@ -33,7 +48,7 @@ object ChargeForecast {
             if (s[i].onBattery) { i++; continue }
             var j = i
             while (j < s.lastIndex && !s[j + 1].onBattery) j++
-            steps(s.subList(i, j + 1)).forEach { (l, ms) -> all.getOrPut(l) { ArrayList() } += ms }
+            steps(s.subList(i, j + 1)).forEach { (l, ms) -> if (ms <= STALLED_POINT) all.getOrPut(l) { ArrayList() } += ms }
             i = j + 1
         }
         return all.mapValues { (_, v) -> v.takeLast(6).sorted().let { it[it.size / 2] } }

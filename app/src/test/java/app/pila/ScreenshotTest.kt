@@ -262,6 +262,17 @@ class ScreenshotTest {
         rule.onNodeWithText("Consumo normale").assertExists()
         rule.onNodeWithText("Perché").assertDoesNotExist()
     }
+    @Test fun `i conti di Android stanno in Avanzate, chiusi`() {
+        val s = state(false, false)
+        val l = listOf(BackgroundUse("t", "TikTok", mah = 310.0, pct = 7.0), BackgroundUse("i", "Intesa Sanpaolo", mah = 128.0, pct = 2.9))
+        shot("2-consumi-avanzate-chiuse", s.copy(selected = s.selected!!.copy(background = l)), Tab.DRAIN)
+        rule.onNodeWithText("Conti di Android").assertDoesNotExist()
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Avanzate").performScrollTo().performClick()
+        rule.onNodeWithText("Conti di Android").assertExists()
+        rule.onNodeWithText("Intesa Sanpaolo").assertExists()
+        save("2-consumi-avanzate")
+    }
     @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)
     @Test fun ricaricaFerma() = shot("3-ricarica-ferma", state(false, false), Tab.CHARGE, dark = false)
@@ -276,6 +287,8 @@ class ScreenshotTest {
     @Test fun ricaricaStimata() = shot("3-ricarica-stimata", state(false, true).let { s ->
         s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
     }, Tab.CHARGE)
+    @Test fun ricaricaInAuto() = shot("3-ricarica-auto", state(false, true).copy(msToFull = null, stalled = true, car = true), Tab.CHARGE)
+    @Test fun oraInAuto() = shot("1-ora-auto", state(false, true).copy(msToFull = null, stalled = true, car = true), Tab.NOW)
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
     @Test fun impostazioniPrimaStima() {

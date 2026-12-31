@@ -104,6 +104,10 @@ data class UiState(
     val names: Map<String, String> = emptyMap(),
     /** Chi consuma a schermo spento, null senza accesso ai dati di utilizzo. */
     val hidden: Hidden? = null,
+    /** In carica, ma il livello non sale: entra appena quello che il telefono consuma. */
+    val stalled: Boolean = false,
+    /** Android Auto attivo, letto solo quando la carica è ferma. */
+    val car: Boolean = false,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -158,14 +162,15 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val s = pila.battery.read()?.let { pila.battery.scale().apply(it) }
             val plugged = s != null && !s.onBattery
-            val full = if (plugged) s?.let(pila::msToFull) else null
+            val stalled = plugged && pila.stalled(s!!)
+            val full = if (plugged && !stalled) s?.let(pila::msToFull) else null
             val offered = if (plugged) pila.battery.offeredWatts() else null
             val rising = s?.takeIf { plugged }?.let {
                 val v = _state.value
                 val past = pila.store.samples(s.ts - 12 * 3_600_000L).filter { it.elapsed < s.elapsed }
                 LiveLevel.of(past + s, v.health?.fullMah ?: v.facts?.designMah)
             }
-            _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, offeredW = offered, rising = rising) }
+            _state.update { it.copy(now = System.currentTimeMillis(), live = s, msToFull = full, stalled = stalled, car = stalled && pila.battery.inCar(), offeredW = offered, rising = rising) }
             // A batteria si rilegge di rado: ogni lettura ridisegna la schermata. Se cambia qualcosa lo dice il monitoraggio.
             if (plugged) delay(3000) else pila.store.version.value.let { v -> withTimeoutOrNull(30_000) { pila.store.version.first { it != v } } }
         }
