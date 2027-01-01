@@ -66,7 +66,7 @@ data class DrainReport(
 )
 
 /** La curva del livello con i suoi periodi, da [from] ad adesso. */
-data class Curve(val from: Long, val level: Int, val samples: List<Sample>, val stretches: List<Stretch>, val rests: List<Rest>)
+data class Curve(val from: Long, val level: Int, val samples: List<Sample>, val stretches: List<Stretch>, val rests: List<Rest>, val fullMah: Double? = null)
 
 /** Un'app che l'utente ha segnato come normale. */
 data class NormalApp(val pkg: String, val label: String)
@@ -124,6 +124,7 @@ data class UiState(
     val uses: List<UseChunk> = emptyList(),
     val useNames: Map<String, String> = emptyMap(),
     val home: String? = null,
+    val fullMah: Double? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -379,7 +380,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         fun curve(from: Long, level: Int): Curve {
             val x = Analyzer.slice(all, from)
             val r = Analyzer.rests(doze, all, from, now, full)
-            return Curve(from, level, x, Analyzer.stretches(x, r, full), r)
+            return Curve(from, level, x, Analyzer.stretches(x, r, full), r, full)
         }
         val sinceFull = topped?.let { curve(it.ts, it.level) }
         val sessions = Analyzer.sessions(all).asReversed().take(20)
@@ -412,7 +413,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                     mixedRate = current.stats.mixedRate ?: usual.mixedRate,
                     onRate = current.stats.takeIf { x -> x.onReady }?.onRate ?: usual.onRate,
                     offRate = current.stats.takeIf { x -> x.offReady }?.offRate ?: usual.offRate,
-                    timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
+                    timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests, fullMah = full,
                     check = full?.let { LevelCheck.of(checked, it) },
                     sessions = sessions, charges = charges,
                     uses = uses, useNames = useNames, home = pila.usage.home, days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,

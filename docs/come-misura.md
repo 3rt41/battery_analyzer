@@ -22,5 +22,7 @@
 | Verifica dei watt | Dopo 8 punti di ricarica la corrente si confronta con la salita del livello: Pila corregge il raddoppio da sola e, se i conti non tornano, usa i watt dedotti dal livello |
 | Ricalcoli del telefono | A volte il telefono corregge di colpo la carica, e la percentuale scende senza consumo. Se in una pausa a schermo spento il contatore di carica resta quasi fermo, quel calo resta nella curva ma non entra in medie, riparto e avvisi. A schermo acceso non viene ancora riconosciuto |
 | Tempo al 100% | La durata di ogni punto nelle ultime ricariche, corretta con la velocità di quella in corso. Finché i dati non bastano, la stima di Android |
+| mAh per tratto di ricarica | Dal contatore di carica del telefono; se non spiega la salita del livello entro il 35% si somma la corrente, e se non basta nemmeno quella si usa la capacità misurata |
+| Tratti della curva | Le pause troppo strette da toccare si uniscono all'uso vicino: fino a 10 minuti sulle 24 ore, sempre meno ingrandendo, nessuna sotto la mezz'ora |
 
 Alcuni telefoni non espongono corrente o contatore di carica: in quel caso mancano i watt o la stima della salute.

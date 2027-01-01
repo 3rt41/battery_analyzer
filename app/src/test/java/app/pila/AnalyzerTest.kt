@@ -826,4 +826,33 @@ class AnalyzerTest {
         assertEquals("OPPO Find X5 Lite", Phones.find("OPPO", listOf("?", "Find X5 Lite"))!!.name)
         assertNull(Phones.find("OPPO", listOf("CPH9999", "Find X55")))
     }
+
+    @Test fun `ingrandendo le pause brevi tornano tratti a se`() {
+        val s = Fake(t0, 90.0).run(20, 12.0, true).run(4, 2.0, false).run(15, 12.0, true).run(40, 1.0, false).add(false).out
+        assertEquals(listOf(Use.ON, Use.OFF), Analyzer.stretches(s, emptyList(), 4700.0).map { it.use })
+        val fine = Analyzer.stretches(s, emptyList(), 4700.0, Analyzer.pauseFor(60 * 60_000L))
+        assertEquals(listOf(20, 4, 15, 40), fine.map { ((it.end - it.start) / 60_000).toInt() })
+        assertEquals(listOf(Use.ON, Use.OFF, Use.ON, Use.OFF), fine.map { it.use })
+        // Dividere non cambia il totale.
+        assertEquals(Analyzer.stretches(s, emptyList(), 4700.0).sumOf { it.pct }, fine.sumOf { it.pct }, 1e-6)
+        assertEquals(listOf(600_000L, 600_000L, 300_000L, 0L), listOf(72, 12, 6, 0).map { Analyzer.pauseFor(it * 3_600_000L) })
+    }
+
+    @Test fun `mAh entrati in ogni tratto, anche in quello in corso`() {
+        val s = Fake(t0, 24.0).run(41, 60.0, false, plugged = 1).out // da 24 a 64
+        val c = Analyzer.charges(s, 4700.0).single()
+        assertEquals(40 * 47.0, c.total.mah!!, 50.0)
+        assertEquals(listOf(30, 40, 50), c.decades.map { it.from })
+        c.decades.forEach { assertEquals(470.0, it.mah!!, 1.0) }
+        assertEquals(24 to 30, c.head!!.let { it.from to it.to }); assertEquals(60 to 64, c.tail!!.let { it.from to it.to })
+        assertEquals(4 * 47.0, c.tail!!.mah!!, 1.0)
+        // I pezzi sommati danno il totale.
+        assertEquals(c.total.mah!!, c.head!!.mah!! + c.decades.sumOf { it.mah!! } + c.tail!!.mah!!, 1.0)
+        // Contatore fermo: vale la corrente. Contatore e corrente a metà: vale il livello.
+        assertEquals(470.0, Analyzer.charges(s.map { it.copy(chargeUah = 0) }, 4700.0).single().decades[0].mah!!, 15.0)
+        assertEquals(470.0, Analyzer.charges(s.map { it.copy(chargeUah = it.chargeUah / 2, currentMa = it.currentMa / 2) }, 4700.0).single().decades[0].mah!!, .1)
+        assertTrue(Analyzer.charges(s.map { it.copy(chargeUah = 0, currentMa = 0) }, null).single().total.mah == null)
+        // Una ricarica tutta dentro una decina.
+        assertEquals(41 to 48, Analyzer.charges(Fake(t0, 41.0).run(8, 60.0, false, plugged = 1).out, 4700.0).single().head!!.let { it.from to it.to })
+    }
 }

@@ -135,7 +135,7 @@ fun NowScreen(s: UiState, a: Actions) {
         Panel(onClick = { a.openApp(x.pkg) }) { IconLine(Icons.Rounded.BatteryAlert, Pila.colors.off, "${x.label} consuma a schermo spento", if (x.pct != null) "${Fmt.dec(x.pct)}% di batteria in background dall'ultima carica completa" else "${Fmt.dec(x.rate!!)}% all'ora quando è attiva, ${Fmt.dec(x.restRate!!)}% da chiusa") }
     }
     if (s.timeline.size > 1) Panel {
-        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.asOf - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
+        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.asOf - 24 * HOUR, 0, s.timeline, s.stretches, s.rests, s.fullMah))
         var pick by rememberSaveable { mutableStateOf<String?>(null) }
         val (name, f) = ranges.firstOrNull { it.first == pick } ?: if (s.sinceFull != null) ranges.first() else ranges.last()
         // Con uno storico più corto dell'intervallo il titolo dice da quando si parte davvero.
@@ -145,7 +145,7 @@ fun NowScreen(s: UiState, a: Actions) {
             ranges.forEach { (l, _) -> Pill(l, l == name, { pick = l }) }
         }
         // Cambiando intervallo il tratto scelto non vale più.
-        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.asOf, explain = a.explain) }
+        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.asOf, fullMah = f.fullMah, explain = a.explain) }
     }
 }
 
@@ -599,7 +599,8 @@ fun ChargeScreen(s: UiState) {
         Gap(10.dp)
         if (live.level < 100) Fact("Potenza", "${Fmt.watts(s.chargeW)} W", Fmt.chargeSpeed(s.chargeW))
         Fact("Livello", "${cents / 100},${(cents % 100).toString().padStart(2, '0')}%")
-        if (cur != null) Fact("Aggiunti finora", "${live.level - cur.fromLevel}% in ${Fmt.duration(s.now - cur.start)}")
+        val log = s.charges.firstOrNull()?.takeIf { cur != null && it.session.end == cur.end }
+        if (cur != null) Fact("Aggiunti finora", log?.total?.mah?.let { "${Fmt.int(it)} mAh" } ?: "${live.level - cur.fromLevel}%", "${live.level - (log?.session ?: cur).fromLevel}% in ${Fmt.duration(s.now - (log?.session ?: cur).start)}")
         LevelRow(s.check)
         Fact("Temperatura", "${Fmt.dec(live.temp / 10.0)} °C")
         if (!doubtful) Fact("Corrente e tensione", "${Fmt.int(abs(live.currentMa).toDouble())} mA, ${Fmt.dec(live.mv / 1000.0)} V")
@@ -619,7 +620,7 @@ private fun ChargeTimes(x: ChargeLog, live: Boolean) {
     Panel {
         Title(
             "Dal ${t.from} al ${t.to}% in ${Fmt.duration(t.ms)}",
-            if (live) "Ricarica in corso" else "Ultima ricarica, " + Fmt.dayTime(x.session.start).lowercase(),
+            (t.mah?.let { "${Fmt.int(it)} mAh entrati\n" } ?: "") + if (live) "Ricarica in corso" else "Ultima ricarica, " + Fmt.dayTime(x.session.start).lowercase(),
         )
         Gap(6.dp)
         x.steps.forEach { p ->
@@ -629,11 +630,15 @@ private fun ChargeTimes(x: ChargeLog, live: Boolean) {
                     Text("Da ${p.from} a ${p.to}%", style = Pila.body, color = c.ink)
                     Text("${Fmt.dec(p.perMinute)}% al minuto" + if (top) ", la fase più veloce" else "", style = Pila.small, color = if (top) c.energy else c.muted)
                 }
-                Text(Fmt.duration(p.ms), style = Pila.figure, color = if (top) c.energy else c.ink)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(Fmt.duration(p.ms), style = Pila.figure, color = if (top) c.energy else c.ink)
+                    p.mah?.let { Text("${Fmt.int(it)} mAh", style = Pila.small, color = c.muted) }
+                }
             }
         }
     }
-    if (x.decades.size >= 3) Decades(x.decades, x.estimated)
+    val parts = listOfNotNull(x.head) + x.decades + listOfNotNull(x.tail)
+    if (parts.size >= (if (live) 2 else 3)) Decades(parts, x.decades, x.tail?.takeIf { live }, x.estimated)
 }
 
 /** Il confronto tra i watt del telefono e quelli che spiegano la salita della percentuale. */
@@ -644,28 +649,27 @@ private fun LevelRow(k: LevelCheck?) = when {
     else -> Fact("Watt stimati dal livello", "${Fmt.watts(k.levelW)} W", "In media. Il telefono dichiara ${Fmt.watts(k.sensorW)} W, che non torna")
 }
 
-/** Minuti per ogni decina: barra corta, ricarica veloce. */
+/** Minuti per ogni decina: barra corta, ricarica veloce. Solo le decine [whole] si confrontano tra loro; [now] è quella in corso. */
 @Composable
-private fun Decades(list: List<ChargeStep>, estimated: Boolean) {
+private fun Decades(list: List<ChargeStep>, whole: List<ChargeStep>, now: ChargeStep?, estimated: Boolean) {
     val c = Pila.colors
     val slowest = list.maxOf { it.ms }
-    val best = list.minBy { it.ms }
+    val best = whole.minByOrNull { it.ms }
     Panel {
-        Title("Ogni 10%", if (estimated) "Tempo e watt entrati in batteria, calcolati da quanto è salita" else "Tempo e watt medi entrati in batteria")
+        Title("Ogni 10%", if (estimated) "Tempo, mAh e watt entrati, calcolati da quanto è salita" else "Tempo, mAh entrati e watt medi")
         Gap(8.dp)
         list.forEach { d ->
             val top = d === best
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${d.from}-${d.to}%", Modifier.width(80.dp), style = Pila.body, color = c.ink)
+                Column(Modifier.width(84.dp)) {
+                    Text("${d.from}-${d.to}%", style = Pila.body, color = c.ink, maxLines = 1)
+                    if (d === now) Text("In corso", style = Pila.small, color = c.energy)
+                }
                 Box(Modifier.weight(1f)) { Meter(d.ms.toFloat() / slowest, if (top) c.energy else c.muted) }
-                Text(
-                    Fmt.duration(d.ms), Modifier.width(68.dp), style = Pila.strong, color = if (top) c.energy else c.ink, maxLines = 1,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                )
-                if (list.any { it.watts != null }) Text(
-                    d.watts?.let { "${it.roundToInt()} W" } ?: "", Modifier.width(56.dp), style = Pila.body, color = c.muted, maxLines = 1,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                )
+                Column(Modifier.width(124.dp), horizontalAlignment = Alignment.End) {
+                    Text(Fmt.duration(d.ms), style = Pila.strong, color = if (top) c.energy else c.ink, maxLines = 1)
+                    listOfNotNull(d.mah?.let { "${Fmt.int(it)} mAh" }, d.watts?.let { "${it.roundToInt()} W" }).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(", "), style = Pila.small, color = c.muted, maxLines = 1) }
+                }
             }
         }
     }

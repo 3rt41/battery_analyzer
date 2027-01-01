@@ -31,8 +31,11 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
         val to = min(System.currentTimeMillis(), (x.end / BLOCK + 1) * BLOCK)
         val traffic = if (granted) usage.traffic(from, to) else emptyList()
 
+        val apps = if (x.use != Use.ON) emptyList() else before?.foreground.orEmpty().groupBy { it.pkg }
+            .mapValues { (_, l) -> l.sumOf { max(0L, min(it.end, x.end) - max(it.start, x.start)) } }.filterValues { it >= 1000 }.toList().sortedByDescending { it.second }
+
         val (title, text) = when (e.kind) {
-            Episode.Kind.USE -> "Il telefono era in uso" to "Le app aperte sono in Consumi, Ore di schermo."
+            Episode.Kind.USE -> "Il telefono era in uso" to (if (apps.isEmpty()) "Le app aperte sono in Consumi, Ore di schermo." else "Le app che avevi davanti, dalla più usata.")
             Episode.Kind.REST -> "Niente di strano" to "A schermo spento questo consumo rientra nella norma."
             Episode.Kind.REAL -> "Consumo vero" to "Il telefono ha lavorato a schermo spento: la corrente uscita spiega il calo."
             Episode.Kind.JUMP -> "Salto dell'indicatore" to (
@@ -42,6 +45,7 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             Episode.Kind.UNCLEAR -> "Causa non chiara" to "Le letture non bastano per dire se il consumo è vero o se è saltato l'indicatore."
         }
         val facts = buildList {
+            apps.take(4).forEach { (pkg, ms) -> add(Triple(usage.label(pkg), if (ms < 10 * 60_000) Fmt.exact(ms) else Fmt.duration(ms), null)) }
             if (e.kind == Episode.Kind.JUMP && e.counted != null) add(Triple("Carica uscita davvero", "${Fmt.dec(e.counted)}%", "Secondo il contatore del telefono"))
             if (e.awake) e.watts?.let { add(Triple("Potenza media", "${Fmt.watts(it)} W", null)) }
             add(Triple("Temperatura", if (e.tempMax > e.tempFrom) "da ${Fmt.dec(e.tempFrom / 10.0)} a ${Fmt.dec(e.tempMax / 10.0)} °C" else "${Fmt.dec(e.tempFrom / 10.0)} °C", null))

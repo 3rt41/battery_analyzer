@@ -25,7 +25,7 @@ object Analyzer {
     private const val FULL = 95
     private const val IDLE = 10 * 60_000L
     private const val STRETCH = 15 * 60_000L
-    private const val PAUSE = 10 * 60_000L
+    const val PAUSE = 10 * 60_000L
     private const val MAINTENANCE = 20 * 60_000L
 
     private inline fun intervals(s: List<Sample>, body: (Sample, Sample, Long) -> Unit) {
@@ -365,12 +365,45 @@ object Analyzer {
             val ratio = if (both.isEmpty()) null else both.sumOf { measured[it]!! * tens[it].ms } / both.sumOf { risen[it]!! * tens[it].ms }
             val trust = measured.none { it == null } && (ratio == null || ratio in 0.65..1.35)
             val watts = if (trust) measured else risen
-            ChargeLog(x, steps(part, cuts).filter { it.to - it.from >= 3 }, tens.mapIndexed { i, d -> d.copy(watts = watts[i]) }, !trust && watts.any { it != null })
+            val mah = charged(part, x, fullMah)
+            fun full(d: ChargeStep) = d.copy(watts = if (trust) measuredWatts(part, d) else risenWatts(part, d, fullMah), mah = mah(d))
+            val first = (x.fromLevel + 9) / 10 * 10; val last = x.toLevel / 10 * 10
+            ChargeLog(
+                x, steps(part, cuts).filter { it.to - it.from >= 3 }.map { it.copy(mah = mah(it)) }, tens.mapIndexed { i, d -> d.copy(watts = watts[i], mah = mah(d)) },
+                !trust && watts.any { it != null },
+                head = if (x.fromLevel < min(first, x.toLevel)) steps(part, listOf(x.fromLevel, min(first, x.toLevel))).firstOrNull()?.let(::full) else null,
+                tail = if (last >= first && x.toLevel > last) steps(part, listOf(last, x.toLevel)).firstOrNull()?.let(::full) else null,
+            )
         }.filter { it.steps.isNotEmpty() }.asReversed()
     }
 
     private fun ends(charge: List<Sample>, d: ChargeStep): Pair<Int, Int> =
         charge.indexOfFirst { it.level >= d.from } to charge.indexOfFirst { it.level >= d.to }
+
+    /**
+     * I mAh entrati tra due livelli, con un solo metro per tutta la ricarica: il contatore del telefono, se no la somma della corrente,
+     * se no la salita del livello. I primi due valgono solo se spiegano la salita.
+     */
+    private fun charged(charge: List<Sample>, x: ChargeSession, fullMah: Double?): (ChargeStep) -> Double? {
+        fun counter(d: ChargeStep): Double? = ends(charge, d).let { (a, b) ->
+            if (charge[a].chargeUah <= 0 || charge[b].chargeUah <= 0) null else ((charge[b].chargeUah - charge[a].chargeUah) / 1000.0).takeIf { it > 0 }
+        }
+        fun current(d: ChargeStep): Double? {
+            val (a, b) = ends(charge, d)
+            var ms = 0L; var mah = 0.0
+            for (i in a until b) {
+                val dt = charge[i + 1].ts - charge[i].ts
+                if (dt <= 0 || dt > SILENCE || charge[i + 1].gap || charge[i].currentMa == 0) continue
+                ms += dt; mah += max(0, charge[i].currentMa) * dt / HOUR
+            }
+            return if (ms >= d.ms * .7 && mah > 0) mah * d.ms / ms else null
+        }
+        fun level(d: ChargeStep) = fullMah?.takeIf { it > 0 }?.let { (d.to - d.from) / 100.0 * it }
+        val all = ChargeStep(x.fromLevel, x.toLevel, charge.first { it.level >= x.toLevel }.ts - charge.first().ts)
+        val expected = level(all)
+        val meter = listOf(::counter, ::current).firstOrNull { f -> f(all)?.let { expected == null || it / expected in 0.65..1.35 } == true }
+        return { d -> meter?.invoke(d) ?: level(d) }
+    }
 
     /** Media dei watt dichiarati dal telefono nel tratto, null se le letture non lo coprono quasi tutto. */
     private fun measuredWatts(charge: List<Sample>, d: ChargeStep): Double? {
@@ -688,10 +721,10 @@ object Analyzer {
     }
 
     /**
-     * Spezza la curva in periodi d'uso, pause e ricariche. Due usi separati da meno di [PAUSE] sono lo stesso periodo:
-     * nessuno distingue una curva fatta di trenta sbloccate.
+     * Spezza la curva in periodi d'uso, pause e ricariche. Due usi separati da meno di [pause] sono lo stesso periodo:
+     * nessuno distingue una curva fatta di trenta sbloccate. Con zero ogni accensione è un tratto a sé.
      */
-    fun stretches(s: List<Sample>, rests: List<Rest>, fullMah: Double?): List<Stretch> {
+    fun stretches(s: List<Sample>, rests: List<Rest>, fullMah: Double?, pause: Long = PAUSE): List<Stretch> {
         val counter = counterUsable(s, fullMah)
         val out = ArrayList<Stretch>()
         for (i in 1 until s.size) {
@@ -703,7 +736,7 @@ object Analyzer {
             val p = out.lastOrNull()?.takeIf { it.end == a.ts }
             if (p?.use == use) { out[out.lastIndex] = p.copy(end = b.ts, toLevel = b.level, pct = p.pct + d, onMs = p.onMs + on); continue }
             val q = out.getOrNull(out.size - 2)
-            if (use == Use.ON && p?.use == Use.OFF && p.end - p.start < PAUSE && q?.use == Use.ON && q.end == p.start) {
+            if (use == Use.ON && p?.use == Use.OFF && p.end - p.start < pause && q?.use == Use.ON && q.end == p.start) {
                 out.removeAt(out.lastIndex)
                 out[out.lastIndex] = q.copy(end = b.ts, toLevel = b.level, pct = q.pct + p.pct + d, onMs = q.onMs + on)
             } else out += Stretch(use, a.ts, b.ts, a.level, b.level, d, on)
@@ -713,6 +746,9 @@ object Analyzer {
             x.copy(pct = max(0.0, x.pct), dozeMs = doze)
         }
     }
+
+    /** Le pause da unire quando si guarda un intervallo lungo [span]: solo quelle troppo strette per distinguerle e toccarle. */
+    fun pauseFor(span: Long): Long = longArrayOf(10 * 60_000L, 5 * 60_000L, 2 * 60_000L, 60_000L, 30_000L).firstOrNull { it <= span * 3 / 200 } ?: 0
 
     fun screenSpans(s: List<Sample>): List<LongRange> {
         val out = ArrayList<LongRange>()

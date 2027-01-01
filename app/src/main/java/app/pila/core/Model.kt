@@ -172,16 +172,17 @@ data class LitStretch(val at: LongRange, val pkg: String?, val pct: Double?) {
 /** Quanta carica entra tra due livelli, media di tutte le ricariche che li hanno attraversati per intero. */
 data class Intake(val from: Int, val to: Int, val mah: Double, val watts: Double, val times: Int)
 
-/** Tempo per salire dal [from]% al [to]%; [watts] è la potenza media in batteria in quel tratto. */
-data class ChargeStep(val from: Int, val to: Int, val ms: Long, val watts: Double? = null) {
+/** Tempo per salire dal [from]% al [to]%; [watts] è la potenza media in batteria in quel tratto, [mah] la carica entrata. */
+data class ChargeStep(val from: Int, val to: Int, val ms: Long, val watts: Double? = null, val mah: Double? = null) {
     val perMinute get() = (to - from) / (ms / 60_000.0)
 }
 
 /** Una ricarica con i suoi tempi: [steps] si ferma a 20, 50 e 80%, [decades] a ogni decina. */
-data class ChargeLog(val session: ChargeSession, val steps: List<ChargeStep>, val decades: List<ChargeStep>, val estimated: Boolean = false) {
+data class ChargeLog(val session: ChargeSession, val steps: List<ChargeStep>, val decades: List<ChargeStep>, val estimated: Boolean = false, val head: ChargeStep? = null, val tail: ChargeStep? = null) {
+    // [head] e [tail]: i pezzi di decina prima e dopo quelle intere. Durante la ricarica [tail] è la decina in corso.
     // [estimated]: i watt vengono dalla salita del livello, perché la corrente dichiarata non torna o manca.
     /** Fino al livello raggiunto: il tempo passato attaccato al 100% non conta. */
-    val total get() = ChargeStep(steps.first().from, steps.last().to, steps.sumOf { it.ms })
+    val total get() = ChargeStep(steps.first().from, steps.last().to, steps.sumOf { it.ms }, mah = if (steps.any { it.mah == null }) null else steps.sumOf { it.mah!! })
 }
 
 /** Android ha cambiato stato di doze: [mode] 0 = sveglio, 1 = leggero, 2 = profondo. [start] se è Pila a essere appena ripartita. */

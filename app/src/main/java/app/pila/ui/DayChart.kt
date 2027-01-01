@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -89,18 +90,22 @@ private val TOPS = intArrayOf(20, 40, 50, 60, 80, 100)
 
 /** Il livello tra [since] e [to]: il colore dice cosa succedeva, un tocco dice quanto è costato quel periodo.
  * Se le letture cominciano dopo [since] il grafico comincia da lì, e la scala arriva appena sopra la curva: niente spazio vuoto.
+ * @param whole i tratti da vedere tutti insieme; ingrandendo si dividono in quelli veri
  */
 @Composable
-fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>, since: Long, to: Long, start: Long? = null, explain: suspend (Stretch) -> Story? = { null }) {
+fun DayChart(samples: List<Sample>, whole: List<Stretch>, rests: List<Rest>, since: Long, to: Long, start: Long? = null, fullMah: Double? = null, explain: suspend (Stretch) -> Story? = { null }) {
     val c = Pila.colors
     val from = max(since, min(samples.firstOrNull()?.ts ?: since, to - CLOSEST))
     val ceil = remember(samples, from) { (samples.filter { it.ts >= from }.maxOfOrNull { it.level } ?: 100).let { m -> TOPS.firstOrNull { it >= m } ?: 100 } }
+    /** Un istante dentro il tratto scelto: resta valido anche quando, ingrandendo, il tratto si divide. */
     var picked by remember { mutableStateOf(start) }
-    val list by rememberUpdatedState(stretches)
-    val whole by rememberUpdatedState(from to to)
+    val range by rememberUpdatedState(from to to)
     /** La parte ingrandita con due dita, null se si vede tutto. */
     var zoom by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     val (viewA, viewZ) = zoom ?: (from to to)
+    val pause = Analyzer.pauseFor(viewZ - viewA)
+    val stretches = remember(samples, whole, rests, pause) { if (pause >= Analyzer.PAUSE) whole else Analyzer.stretches(samples, rests, fullMah, pause) }
+    val list by rememberUpdatedState(stretches)
     // Oltre le 24 ore la stessa ora torna più volte: serve anche il giorno.
     val days = to - from > 25 * 3_600_000L
     val nets = remember(samples) { Analyzer.nets(samples) }
@@ -110,7 +115,8 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     val globe = rememberVectorPainter(Icons.Rounded.Language)
     val leaf = rememberVectorPainter(Icons.Rounded.Eco)
     val moon = rememberVectorPainter(Icons.Rounded.Bedtime)
-    val sel = stretches.firstOrNull { it.start == picked }
+    val sel = picked?.let { t -> stretches.firstOrNull { t >= it.start && t < it.end } }
+    val chosen by rememberUpdatedState(sel)
     val measurer = rememberTextMeasurer()
     val axis = Pila.tiny.copy(color = c.muted)
     Column(Modifier.semantics { contentDescription = "Livello della batteria. " + stretches.joinToString(". ") { "${name(it)} ${times(it)}: ${change(it)}" } }) {
@@ -118,7 +124,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(sel?.let { (if (days) Fmt.day(it.start) + " " else "") + times(it) } ?: "Tocca un tratto della curva", style = Pila.strong, color = c.ink, maxLines = 1)
-                Text(sel?.let(::detail) ?: "Vedi cosa è successo. Allarga due dita per ingrandire", style = Pila.small, color = c.muted, minLines = 2, maxLines = 2)
+                Text(sel?.let(::detail) ?: "Vedi cosa è successo. Allarga due dita per dividere i tratti", style = Pila.small, color = c.muted, minLines = 2, maxLines = 2)
             }
             if (sel != null) Column(horizontalAlignment = Alignment.End) {
                 Text(change(sel), style = Pila.figure, color = color(sel.use, c))
@@ -129,18 +135,23 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         Canvas(
             Modifier.fillMaxWidth().height(190.dp + LANE * lanes).pointerInput(Unit) {
                 val left = 36.dp.toPx()
-                fun at(x: Float): Long? {
-                    val (a, z) = zoom ?: whole
+                fun at(x: Float): Stretch? {
+                    val (a, z) = zoom ?: range
                     val perPx = (z - a) / (size.width - left)
                     val t = a + ((x - left) * perPx).toLong()
                     fun far(s: Stretch) = max(0L, max(s.start - t, t - s.end))
-                    // Un uso breve è largo pochi punti: vicino al dito vince lui.
-                    return (list.filter { it.use == Use.ON && far(it) <= 7.dp.toPx() * perPx }.minByOrNull(::far) ?: list.minByOrNull(::far))?.start
+                    // Un tratto largo pochi punti è difficile da centrare: vicino al dito vince lui.
+                    val near = list.filter { it.end - it.start < 16.dp.toPx() * perPx && far(it) <= 7.dp.toPx() * perPx }
+                    return near.minByOrNull(::far) ?: list.minByOrNull(::far)
                 }
                 // Ingrandisce attorno alle dita e sposta, senza mai uscire dalla curva.
+                fun pick(s: Stretch?, x: Float) {
+                    val (a, z) = zoom ?: range
+                    picked = s?.let { (a + ((x - left) * (z - a) / (size.width - left)).toLong()).coerceIn(it.start, it.end - 1) }
+                }
                 fun view(x: Float, by: Float, pan: Float) {
-                    val (from, to) = whole
-                    val (a, z) = zoom ?: whole
+                    val (from, to) = range
+                    val (a, z) = zoom ?: range
                     val w = (size.width - left).toDouble()
                     val span = ((z - a) / by).toLong().coerceIn(min(CLOSEST, to - from), to - from)
                     val at = ((x - left) / w).coerceIn(.0, 1.0)
@@ -154,7 +165,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                         val e = awaitPointerEvent()
                         val on = e.changes.filter { it.pressed }
                         if (on.isEmpty()) {
-                            if (!pinched && !dragged && e.changes.none { it.isConsumed }) at(down.position.x).let { picked = if (picked == it) null else it }
+                            if (!pinched && !dragged && e.changes.none { it.isConsumed }) at(down.position.x).let { pick(it.takeIf { it?.start != chosen?.start }, down.position.x) }
                             break
                         }
                         val ch = on.first()
@@ -170,7 +181,7 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
                             dragged = true
                         }
                         // Con un dito: da ingrandita la curva si sposta, altrimenti si passa da un tratto all'altro.
-                        if (on.size == 1) if (zoom != null) view(ch.position.x, 1f, ch.positionChange().x) else if (!pinched) picked = at(ch.position.x)
+                        if (on.size == 1) if (zoom != null) view(ch.position.x, 1f, ch.positionChange().x) else if (!pinched) pick(at(ch.position.x), ch.position.x)
                         e.changes.forEach { it.consume() }
                     }
                 }
@@ -263,14 +274,14 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
         }
         if (savers.isNotEmpty()) Box(Modifier.padding(top = 16.dp)) { SolidKey(c.energy, "Risparmio energetico", Icons.Rounded.Eco) }
     }
-    if (sel != null) Happened(sel, explain)
+    if (sel != null) key(sel.start) { Happened(sel, sel.end.takeIf { sel != stretches.last() }, explain) }
 }
 
-/** Cosa è successo nel tratto scelto. */
+/** Cosa è successo nel tratto scelto. [end] è null se è ancora in corso: non si rifà tutto a ogni lettura. */
 @Composable
-private fun Happened(x: Stretch, explain: suspend (Stretch) -> Story?) {
+private fun Happened(x: Stretch, end: Long?, explain: suspend (Stretch) -> Story?) {
     val c = Pila.colors
-    val story by produceState<Story?>(null, x.start) { value = null; value = explain(x) }
+    val story by produceState<Story?>(null, x.start, end) { value = explain(x) }
     val s = story ?: return
     Column {
         Box(Modifier.padding(top = 18.dp, bottom = 16.dp).fillMaxWidth().height(1.dp).background(c.line))
@@ -318,7 +329,10 @@ private fun rate(s: Stretch): String? {
     return if (s.use == Use.CHARGE || ms < 5 * 60_000) null else "${Fmt.dec(s.pct / (ms / DrainStats.HOUR))}% all'ora"
 }
 
-private fun detail(s: Stretch) = "${name(s)} ${Fmt.duration(if (s.use == Use.ON) s.onMs else s.end - s.start)}" + if (s.dozeMs > 0) ", in doze ${Fmt.duration(s.dozeMs)}" else ""
+/** Un tratto breve si dice al secondo. */
+private fun lasted(ms: Long) = if (ms < 10 * 60_000) Fmt.exact(ms) else Fmt.duration(ms)
+
+private fun detail(s: Stretch) = "${name(s)} ${lasted(if (s.use == Use.ON) s.onMs else s.end - s.start)}" + if (s.dozeMs > 0) ", in doze ${Fmt.duration(s.dozeMs)}" else ""
 
 /** Un tracciato per ogni pezzo continuo con lo stesso stato: i vuoti di misura restano vuoti. */
 private fun DrawScope.curve(s: List<Sample>, level: Smooth, x: (Long) -> Float, y: (Number) -> Float, draw: (Use, Path, Path) -> Unit) {

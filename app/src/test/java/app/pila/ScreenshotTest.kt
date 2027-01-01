@@ -211,6 +211,40 @@ class ScreenshotTest {
         rule.onNodeWithText("Vedi tutto").performClick()
         rule.onNodeWithText("Ingrandito", substring = true).assertDoesNotExist()
     }
+    @Test fun `ingrandendo si toccano anche i tratti brevi di schermo spento`() {
+        val f = Fake(now - 24 * h, 95.0).run(21 * 60, 1.0, false)
+        for (k in 0 until 6) f.run(20, 14.0, true).run(6, 2.0, false)
+        f.run(24, 1.0, false).add(false)
+        val whole = Analyzer.stretches(f.out, emptyList(), 4700.0)
+        val fine = Analyzer.stretches(f.out, emptyList(), 4700.0, 0)
+        assert(whole.size == 3 && fine.size == 13) { "${whole.size} ${fine.size}" }
+        rule.setContent { PilaTheme(true) { Panel { DayChart(f.out, whole, emptyList(), now - 24 * h, now, fullMah = 4700.0) { Story("Il telefono era in uso", "${it.start}", emptyList(), "") } } } }
+        val chart = rule.onNodeWithContentDescription("Livello della batteria", substring = true)
+        fun Stretch.label() = "${Fmt.time(start)} - ${Fmt.time(end)}"
+        // Da lontano il pomeriggio è un periodo solo.
+        chart.performTouchInput { val l = 36.dp.toPx(); click(Offset(l + (width - l) * 22.2f / 24, height * .4f)) }
+        rule.onNodeWithText(whole[1].label()).assertExists()
+        repeat(2) { chart.performTouchInput { val m = Offset(width * .93f, height * .4f); pinch(m - Offset(20f, 0f), m - Offset(150f, 0f), m + Offset(10f, 0f), m + Offset(45f, 0f)) }; rule.waitForIdle() }
+        val (a, z) = rule.onNodeWithText("Ingrandito", substring = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text.removePrefix("Ingrandito: ").split(" - ").map { t ->
+            val (hh, mm) = t.takeLast(5).split(":").map(String::toInt); Analyzer.midnight(now) + hh * h + mm * 60_000L
+        }
+        val seen = fine.filter { it.start > a + 60_000 && it.end < z - 60_000 }
+        assert(seen.any { it.use == Use.OFF } && seen.any { it.use == Use.ON }) { "$a $z" }
+        for (x in listOf(seen.first { it.use == Use.OFF }, seen.first { it.use == Use.ON })) {
+            chart.performTouchInput { val l = 36.dp.toPx(); click(Offset(l + (width - l) * ((x.start + x.end) / 2 - a).toFloat() / (z - a), height * .4f)) }
+            rule.onNodeWithText(x.label()).assertExists()
+            rule.onNodeWithText("${x.start}").assertExists()
+            save("1-ora-zoom-" + x.use)
+        }
+    }
+
+    @Test fun ricaricaInCorso() {
+        val f = Fake(now - 32 * 60_000L, 24.0).run(14, 130.0, false, plugged = 1).run(18, 70.0, false, plugged = 1).add(false, plugged = 1, w = 12.0)
+        val k = Analyzer.charges(f.out, 4700.0)
+        shot("3-ricarica-in-corso", state(false, true).copy(now = f.ts, live = f.out.last(), sessions = Analyzer.sessions(f.out), charges = k), Tab.CHARGE)
+        rule.onNodeWithText("In corso").assertExists()
+    }
+
     @Test fun `il grafico parte dall'ultima carica e passa a 24 e 12 ore`() {
         val s = state(false, false)
         val f = Fake(now - 53 * h, 97.0)
