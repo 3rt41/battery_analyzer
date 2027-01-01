@@ -74,42 +74,53 @@ class IconWidget : AppWidgetProvider() {
             return b
         }
 
-        /** Stessi colori del pannello nella pagina Ora. */
+        /** La pila del logo: si svuota col livello, ha bollicine finché c'è carica e diventa rossa quando sta finendo. */
         fun draw(c: Context, level: Int, charging: Boolean, size: Int = 216): Bitmap {
             val b = createBitmap(size, size)
             val g = Canvas(b)
-            val n = size.toFloat()
+            g.scale(size / 162f, size / 162f) // disegnata su 162, la misura di un'icona
             val low = level <= 15 && !charging
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val box = Path().apply { addRoundRect(0f, 0f, n, n, n * .215f, n * .215f, Path.Direction.CW) }
-            p.color = 0xFF222849.toInt()
-            g.drawPath(box, p)
-            // Quasi pieno o quasi vuoto non c'è spazio per l'onda.
+            fun fade(y0: Float, y1: Float, a: Long, z: Long) { p.shader = LinearGradient(0f, y0, 0f, y1, a.toInt(), z.toInt(), Shader.TileMode.CLAMP) }
+            fun plain(color: Long) { p.shader = null; p.color = color.toInt() }
+
+            fade(0f, 162f, 0xFF343C72, 0xFF171C38)
+            g.drawRoundRect(0f, 0f, 162f, 162f, 35f, 35f, p)
+            // Polo, guscio e interno.
+            plain(0xFFFFFFFF)
+            g.drawRoundRect(62f, 17f, 100f, 40f, 8f, 8f, p)
+            g.drawRoundRect(29f, 29f, 133f, 147f, 31f, 31f, p)
+            plain(0xFF1B2145)
+            g.drawRoundRect(34.5f, 34.5f, 127.5f, 141.5f, 25.5f, 25.5f, p)
+
+            val box = Path().apply { addRoundRect(38f, 38f, 124f, 138f, 22f, 22f, Path.Direction.CW) }
             val f = level.coerceIn(0, 100) / 100f
-            val amp = n * .03f * min(1f, min(f, 1 - f) * 8)
-            val y = n * (1 - f)
-            val liquid = Path().apply {
-                moveTo(0f, n)
-                var x = 0f
-                while (x <= n) { lineTo(x, y + amp * sin(x / n * 2 * PI).toFloat()); x += 2 }
-                lineTo(n, n)
+            // Quasi piena o quasi vuota non c'è spazio per l'onda.
+            val amp = 4f * min(1f, min(f, 1 - f) * 8)
+            val top = 138 - 100 * f
+            fun wave(phase: Double, up: Float) = Path().apply {
+                moveTo(38f, 138f)
+                for (x in 38..124 step 2) lineTo(x.toFloat(), top - up + amp * sin((x - 38) / 86.0 * 2 * PI + phase).toFloat())
+                lineTo(124f, 138f)
                 close()
                 op(box, Path.Op.INTERSECT)
             }
-            p.shader = LinearGradient(0f, y, 0f, n, if (low) 0xFFC23A4B.toInt() else 0xFF15866D.toInt(), if (low) 0xFF7E2036.toInt() else 0xFF0B5A56.toInt(), Shader.TileMode.CLAMP)
-            g.drawPath(liquid, p)
-            p.shader = null
-            p.color = 0xFFFFFFFF.toInt()
+            if (amp > 0) { plain(if (low) 0xFF7E2F45 else 0xFF1F6F6B); g.drawPath(wave(PI, amp / 2), p) }
+            if (low) fade(top, 138f, 0xFFFF6F78, 0xFFB93248) else fade(top, 138f, 0xFF2DB893, 0xFF0B6A5D)
+            g.drawPath(wave(0.0, 0f), p)
+            plain(0x59FFFFFF)
+            for ((x, y, r) in listOf(Triple(51f, 126f, 3.6f), Triple(112f, 118f, 2.8f), Triple(104f, 129f, 2f), Triple(47f, 62f, 2.4f), Triple(114f, 54f, 3.2f)))
+                if (y - r > top + amp + 3) g.drawCircle(x, y, r, p)
+
+            plain(0xFFFFFFFF)
             p.typeface = runCatching { c.resources.getFont(R.font.display_800) }.getOrNull()
             p.textAlign = Paint.Align.CENTER
-            p.textSize = n * if (level >= 100) .44f else .54f
-            val middle = n * if (charging) .60f else .5f
-            g.drawText("$level", n / 2, middle - (p.ascent() + p.descent()) / 2, p)
+            p.textSize = if (level >= 100) 42f else if (charging) 52f else 58f
+            p.letterSpacing = -.03f
+            p.setShadowLayer(5f, 0f, 1.5f, 0x66062A30)
+            g.drawText("$level", 80.5f, (if (charging) 103f else 88f) - (p.ascent() + p.descent()) / 2, p)
             if (charging) g.drawPath(Path().apply {
-                // Un fulmine piccolo sopra il numero.
-                val u = n * .012f; val ox = n / 2; val oy = n * .08f
-                moveTo(ox + 2 * u, oy); lineTo(ox - 6 * u, oy + 11 * u); lineTo(ox - 0.5f * u, oy + 11 * u); lineTo(ox - 2 * u, oy + 20 * u)
-                lineTo(ox + 6 * u, oy + 8 * u); lineTo(ox + 0.5f * u, oy + 8 * u); close()
+                moveTo(83.5f, 45f); lineTo(71f, 62f); lineTo(80f, 62f); lineTo(77.5f, 75f); lineTo(91f, 57.5f); lineTo(82f, 57.5f); close()
             }, p)
             return b
         }
