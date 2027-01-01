@@ -12,7 +12,7 @@
 | Consumo per situazione | Tutto lo storico a batteria, diviso per schermo, rete dati (registrata dalla 1.16) e, solo con i dati mobili, tacche di segnale. Serve almeno mezz'ora a schermo acceso o 2 ore a schermo spento in ciascuna |
 | App normali | Il tempo in cui l'app segnata lavora a schermo spento, o è a schermo, esce dal giudizio, dalla media e dagli avvisi, ma solo se così il ritmo scende. Se l'app è attiva quasi sempre (oltre l'80% del tempo a schermo spento in 7 giorni) si smette solo di indicarla come causa. Il consumo totale resta scritto |
 | Consumo per app a schermo | Consumo misurato in ogni intervallo, assegnato all'app in primo piano |
-| App in background | Calo a schermo spento mentre l'app ha un servizio attivo, confrontato con quando non lavora; con la modalità precisa, i conti di Android |
+| App in background | Calo a schermo spento mentre l'app ha un servizio attivo, confrontato con quando non lavora; con la modalità precisa, i conti di Android meno quello che il telefono ha usato con l'app sullo schermo |
 | Giudizio | Oltre 15%/h a schermo acceso o 2,5%/h a schermo spento è alto, oltre 25 e 4 eccessivo. Serve almeno mezz'ora a schermo acceso o 2 ore a schermo spento. Il giudizio complessivo e gli avvisi sono severi solo se succede in almeno 3 degli ultimi 7 giorni. Conta anche lo scarto dalla propria media (1,6 volte) |
 | Watt | Corrente × tensione alla batteria: circa il 15% in meno di quanto eroga il caricatore |
 | Salute | mAh entrati per punto percentuale, nelle ricariche di almeno 25 punti. Contatore di carica e somma della corrente devono concordare entro il 20%, altrimenti nessun numero |

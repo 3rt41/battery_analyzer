@@ -35,6 +35,9 @@ data class UsageTimeline(
         Busy(foreground.filter { it.pkg in pkgs }.map { it.start..it.end }, service.filterKeys { it in pkgs && it !in always }.values.flatten())
 }
 
+/** I conti ufficiali di Android e da quando valgono. */
+data class Accounts(val since: Long?, val list: List<BackgroundUse>)
+
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
 class UsageReader(private val ctx: Context) {
     private val pm = ctx.packageManager
@@ -217,7 +220,7 @@ class UsageReader(private val ctx: Context) {
     }
 
     /** I conti ufficiali di Android dall'ultima carica completa. Null se non accessibili. */
-    fun precise(): List<BackgroundUse>? {
+    fun precise(): Accounts? {
         if (!preciseGranted()) return null
         return runCatching {
             val proc = ProcessBuilder("/system/bin/dumpsys", "batterystats", "-c").redirectErrorStream(true).start()
@@ -226,14 +229,16 @@ class UsageReader(private val ctx: Context) {
             } finally {
                 if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroy()
             }
-            stats.map { u ->
+            val now = System.currentTimeMillis()
+            val list = stats.uids.map { u ->
                 val pkg = packageOf(u.uid)
                 BackgroundUse(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), mah = u.mah, wakeMs = u.wakeMs)
             }.filter { it.mah!! >= 1 }
                 .groupBy { it.label }
                 .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah!! }, wakeMs = l.sumOf { it.wakeMs }) }
                 .sortedByDescending { it.mah }
-        }.getOrNull()?.takeIf { it.isNotEmpty() }
+            Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list)
+        }.getOrNull()?.takeIf { it.list.isNotEmpty() }
     }
 
     // Costanti di UsageEvents.Event: alcune sono pubbliche solo da API 28/29, i valori sono sempre gli stessi.

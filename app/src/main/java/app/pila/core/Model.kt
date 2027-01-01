@@ -105,6 +105,9 @@ data class BackgroundUse(
     val pct: Double? = null,
     val rate: Double? = null,
     val restRate: Double? = null,
+    /** Nello stesso periodo di [mah]: tempo con l'app sullo schermo, e quanto è sceso il telefono intanto. Null se non si sa. */
+    val screenMs: Long? = null,
+    val screenPct: Double? = null,
 ) {
     /** Con l'app attiva la batteria cala nettamente più in fretta. */
     val weighs get() = rate != null && restRate != null && rate - restRate >= 0.3 && rate >= restRate * 1.2

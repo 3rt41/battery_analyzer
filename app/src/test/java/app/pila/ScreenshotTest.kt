@@ -101,7 +101,7 @@ class ScreenshotTest {
     @Test fun nascostoForse() = shot("2-nascosto-forse", hid(Hidden(4.7, Level.SEVERE, emptyList(), listOf(Suspect("l", "Levetta", 6 * h), Suspect("m", "MacroDroid", 4 * h)), false)), Tab.DRAIN, dark = false)
     @Test fun nascostoNo() {
         shot("2-nascosto-no", hid(Hidden(1.1, Level.NORMAL, emptyList(), emptyList(), false)), Tab.DRAIN)
-        assertTop("App a schermo", "Nessuna app consuma di nascosto")
+        assertTop("Mentre usi le app", "Nessuna app consuma di nascosto")
     }
     /** [first] sta più in alto di [then]. */
     private fun assertTop(first: String, then: String) {
@@ -256,7 +256,7 @@ class ScreenshotTest {
         rule.onNodeWithText("App per app").performClick()
         rule.onNodeWithText("Totale").assertExists()
         rule.onNodeWithText("13:00 - 13:50").assertExists() // solo tra i tratti più lunghi
-        rule.onAllNodesWithText("Instagram").onFirst().performClick() // in "Ore di schermo", prima di "App a schermo"
+        rule.onAllNodesWithText("Instagram").onFirst().performClick() // in "Ore di schermo", prima dell'elenco delle app
         rule.onNodeWithText("Altre 2 app").performClick()
         rule.onNodeWithText("13:00:00 - 13:50:00").assertExists()
         save("2-consumi-app")
@@ -274,18 +274,16 @@ class ScreenshotTest {
         rule.onNodeWithText("Consumo normale").assertExists()
         rule.onNodeWithText("Perché").assertDoesNotExist()
     }
-    @Test fun `i conti di Android stanno in Avanzate, chiusi`() {
+    /** Con i conti di Android resta un elenco solo, e il sistema sta in una riga. */
+    @Test fun `un elenco solo di app`() {
         val s = state(false, false)
-        val l = listOf(BackgroundUse("t", "TikTok", mah = 310.0, pct = 7.0), BackgroundUse("i", "Intesa Sanpaolo", mah = 128.0, pct = 2.9))
-        shot("2-consumi-avanzate-chiuse", s.copy(selected = s.selected!!.copy(background = l)), Tab.DRAIN)
-        rule.onNodeWithText("Conti di Android").assertDoesNotExist()
-        fun top(t: String) = rule.onNodeWithText(t).fetchSemanticsNode().positionInRoot.y
-        org.junit.Assert.assertTrue(top("Ore di schermo") < top("App a schermo") && top("App a schermo") < top("Avanzate"))
-        rule.mainClock.autoAdvance = true
-        rule.onNodeWithText("Avanzate").performScrollTo().performClick()
-        rule.onNodeWithText("Conti di Android").assertExists()
-        rule.onNodeWithText("Intesa Sanpaolo").assertExists()
-        save("2-consumi-avanzate")
+        fun u(pkg: String, name: String, mah: Double, min: Int) = BackgroundUse(pkg, name, mah = mah, pct = mah / 43.05, screenMs = min * 60_000L, screenPct = 9.0)
+        val l = listOf(u("w", "WhatsApp", 282.0, 44), u("", "Sistema Android", 200.0, 0), u("i", "Intesa Sanpaolo", 185.0, 8), u("", "Kernel di Android", 159.0, 0), u("t", "TikTok", 111.0, 32), u("c", "Claude", 93.0, 34), u("m", "MacroDroid", 40.0, 8), u("f", "Mi Fitness", 18.0, 0))
+        shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(background = l)), Tab.DRAIN)
+        for (t in listOf("Mentre usi le app", "Conti di Android", "Avanzate", "Kernel di Android")) rule.onNodeWithText(t).assertDoesNotExist()
+        rule.onNodeWithText("8,3%").assertExists() // sistema e kernel insieme
+        rule.onNodeWithText("Solo in background").assertExists()
+        assertTop("Ore di schermo", "Consumo delle app")
     }
     @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)
     @Test fun ricarica() = shot("3-ricarica", state(false, true), Tab.CHARGE)

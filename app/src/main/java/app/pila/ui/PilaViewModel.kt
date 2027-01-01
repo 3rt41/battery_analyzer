@@ -307,6 +307,16 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val always = habits?.let { w -> Analyzer.alwaysOn(Analyzer.slice(all, now - 7 * DAY), w.service.filterKeys { it in normal }) }.orEmpty()
         val habitual = habits?.busy(normal, always) ?: Busy()
 
+        // I conti di Android hanno un loro inizio: anche i minuti sullo schermo si contano da lì, o il confronto è falso.
+        val counted = precise?.let { x ->
+            val since = x.since ?: Analyzer.sinceFull(all)?.ts
+            val seen = since?.let { Analyzer.apps(Analyzer.slice(all, it, now), pila.usage.timeline(it, now).foreground, full, pila.usage::label) }?.groupBy { it.label }
+            x.list.map { u ->
+                val on = seen?.get(u.label).orEmpty()
+                u.copy(pct = if (full != null) u.mah!! / full * 100 else null, screenMs = seen?.let { on.sumOf { a -> a.ms } }, screenPct = seen?.let { on.sumOf { a -> a.pct } })
+            }
+        }
+
         fun report(from: Long, to: Long): DrainReport {
             val s = Analyzer.slice(all, from, to)
             val stats = Analyzer.drain(s, full)
@@ -316,8 +326,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             val base = Analyzer.drain(Analyzer.slice(all, from - 14 * DAY, from), full, skip)
             val apps = if (t != null) Analyzer.apps(s, t.foreground, full, pila.usage::label) else emptyList()
             // I conti di Android partono dall'ultima carica completa: valgono solo per la scarica in corso.
-            val counted = precise?.takeIf { from == last.first }
-            val bg = counted?.map { it.copy(pct = if (full != null) it.mah!! / full * 100 else null) }
+            val bg = counted?.takeIf { from == last.first }
                 ?: if (t != null) Analyzer.background(s, pila.usage.background(from, to, t.service), t.service, full) else emptyList()
             val verdict = Analyzer.verdict(judged, base, apps.filter { it.pkg !in normal }, bg.filter { it.pkg !in normal }, Analyzer.history(all, to, full, skip))
             fun names(pkgs: Collection<String>, less: Boolean) = if (less) pkgs.filter { it in normal }.map(pila.usage::label).distinct().sorted() else emptyList()

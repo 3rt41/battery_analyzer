@@ -580,9 +580,11 @@ object Analyzer {
         val rate = d.offRate.takeIf { d.offReady }
         val level = classify(rate, OFF_LIMITS)
         if (official != null) {
-            val seen = apps.associate { it.pkg to it.ms }
-            val l = official.filter { it.pkg.isNotEmpty() && it.pkg !in normal && (it.pct ?: 0.0) >= 3 && ((seen[it.pkg] ?: 0) < 10 * 60_000 || it.wakeMs >= 30 * 60_000) }
-            return Hidden(rate, level, l.take(3).map { Suspect(it.pkg, it.label, pct = it.pct, wakeMs = it.wakeMs) }, emptyList(), true)
+            // Con lei davanti un'app non può aver usato più di quanto è sceso il telefono intero: il resto è per forza background.
+            val seen = apps.associate { it.pkg to it.pct }
+            val l = official.filter { it.pkg.isNotEmpty() && it.pkg !in normal }
+                .map { it to (it.pct ?: 0.0) - (it.screenPct ?: seen[it.pkg] ?: 0.0) }.filter { it.second >= 3 }.sortedByDescending { it.second }
+            return Hidden(rate, level, l.take(3).map { (x, pct) -> Suspect(x.pkg, x.label, pct = pct, wakeMs = x.wakeMs) }, emptyList(), true)
         }
         val list = found.filter { it.pkg !in normal }
         val maybe = if (level < Level.HIGH) emptyList() else list.filter { it.rate == null }.mapNotNull { x ->

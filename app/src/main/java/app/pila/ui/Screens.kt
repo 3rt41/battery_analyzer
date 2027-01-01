@@ -15,14 +15,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
+import app.pila.core.BackgroundUse
 import app.pila.core.Hidden
 import app.pila.core.Suspect
 import androidx.compose.material3.Text
@@ -263,7 +262,13 @@ fun DrainScreen(s: UiState, a: Actions) {
         DayBars(s.days, s.names)
     }
     Panel {
-        Title("App a schermo", if (s.access.usage) "Batteria per ogni ora d'uso, schermo compreso" else null)
+        // Un elenco alla volta, e dice cosa misura: i conti di Android quando ci sono, altrimenti il telefono intero mentre usi l'app.
+        val official = r.background.firstOrNull()?.mah != null
+        Title(
+            if (official) "Consumo delle app" else "Mentre usi le app",
+            if (!s.access.usage) null else if (official) "Batteria usata da ognuna dall'ultima carica completa, anche in background. Display escluso"
+            else "Quanto scende il telefono con ognuna aperta, display compreso",
+        )
         when {
             !s.access.usage -> {
                 Text("Serve l'accesso ai dati di utilizzo.", Modifier.padding(top = 4.dp, bottom = 14.dp), style = Pila.small, color = c.muted)
@@ -271,6 +276,7 @@ fun DrainScreen(s: UiState, a: Actions) {
                     Text("Attiva", style = Pila.strong)
                 }
             }
+            official -> AppsByUse(r.background, a)
             else -> {
                 // Tra le app che hanno pesato di più, prima quelle che consumano più in fretta.
                 val rated = r.apps.filter { it.rate != null }.take(8).sortedByDescending { it.rate }
@@ -285,7 +291,6 @@ fun DrainScreen(s: UiState, a: Actions) {
         }
     }
     if (!alert) s.hidden?.let { HiddenDrain(it, a) }
-    if (r.background.firstOrNull()?.mah != null) Advanced(r, a)
 }
 
 /** Quanto costa in media un'ora, a seconda di rete e segnale. */
@@ -355,31 +360,20 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
     if (judge && rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
 }
 
-/** I conti grezzi, per chi vuole vederli: la conclusione è già in [HiddenDrain]. */
+/** Un elenco solo: quanto ha usato ogni app, aperta o no. Il sistema sta in una riga, perché non è un'app che si possa chiudere. */
 @Composable
-private fun Advanced(r: DrainReport, a: Actions) {
+private fun AppsByUse(list: List<BackgroundUse>, a: Actions) {
     val c = Pila.colors
-    var open by rememberSaveable { mutableStateOf(false) }
-    Panel(onClick = { open = !open }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Avanzate", Modifier.weight(1f), style = Pila.title, color = c.ink)
-            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Chiudi" else "Apri", tint = c.muted)
-        }
-        if (open) {
-            val d = r.stats
-            val hours = d.totalMs / DrainStats.HOUR
-            Text("Conti di Android", Modifier.padding(top = 14.dp), style = Pila.strong, color = c.ink)
-            Text("Consumo di ogni app dall'ultima carica completa, background incluso", style = Pila.small, color = c.muted)
-            val top = r.background.maxOf { it.mah!! }
-            r.background.take(6).forEach { b ->
-                val pct = b.pct
-                AppRow(
-                    b.pkg, b.label, if (pct != null && hours >= .5) "${Fmt.dec(pct / hours)}% all'ora" else "${Fmt.int(b.mah!!)} mAh",
-                    (b.mah!! / top).toFloat(), c.off, if (pct != null) "${Fmt.dec(pct)}% di batteria in ${Fmt.duration(d.totalMs)}" else null, a,
-                )
-            }
-        }
+    val (apps, system) = list.partition { it.pkg.isNotEmpty() }
+    val shown = apps.take(8)
+    val rest = system.sumOf { it.mah!! }
+    val top = max(rest, shown.maxOfOrNull { it.mah!! } ?: 0.0).coerceAtLeast(1.0)
+    fun value(pct: Double?, mah: Double) = if (pct != null) "${Fmt.dec(pct)}%" else "${Fmt.int(mah)} mAh"
+    shown.forEach { b ->
+        val note = b.screenMs?.let { if (it < 60_000) "Solo in background" else "${Fmt.duration(it)} sullo schermo" }
+        AppRow(b.pkg, b.label, value(b.pct, b.mah!!), (b.mah / top).toFloat(), c.on, note, a)
     }
+    if (rest > 0) AppRow("", "Sistema Android", value(system.sumOf { it.pct ?: 0.0 }.takeIf { system.all { x -> x.pct != null } }, rest), (rest / top).toFloat(), c.muted, "Lavora per tutte le app", a)
 }
 
 /** Una risposta sola, sempre presente: c'è un'app che consuma a schermo spento, forse c'è, oppure no. */
@@ -411,8 +405,8 @@ private fun HiddenDrain(h: Hidden, a: Actions) {
 }
 
 private fun proof(x: Suspect) = when {
-    x.pct != null && x.wakeMs >= 30 * 60_000 -> "Di batteria, e ha tenuto sveglio il telefono per ${Fmt.duration(x.wakeMs)}"
-    x.pct != null -> "Di batteria, quasi tutta in background"
+    x.pct != null && x.wakeMs >= 30 * 60_000 -> "Di batteria in background, e ha tenuto sveglio il telefono per ${Fmt.duration(x.wakeMs)}"
+    x.pct != null -> "Di batteria in background"
     else -> "Quando è attiva. Alle stesse ore, da chiusa: ${Fmt.dec(x.restRate!!)}% all'ora"
 }
 

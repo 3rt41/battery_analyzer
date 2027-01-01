@@ -638,6 +638,13 @@ class AnalyzerTest {
         assertTrue(Analyzer.hidden(d, found, mapOf("x" to 5 * h), null, emptyList(), setOf("x")).maybe.isEmpty())
         val o = listOf(BackgroundUse("a", "A", mah = 300.0, pct = 9.0), BackgroundUse("b", "B", mah = 200.0, pct = 6.0), BackgroundUse("", "Kernel", mah = 200.0, pct = 6.0))
         assertEquals(listOf("b"), Analyzer.hidden(d, found, emptyMap(), o, listOf(AppDrain("a", "A", h, 9.0)), emptySet()).guilty.map { it.pkg })
+        // Usate davvero, anche se pesanti: non è consumo nascosto. Una che supera quello che è sceso con lei davanti invece sì.
+        val used = listOf(
+            BackgroundUse("w", "WhatsApp", mah = 282.0, pct = 6.5, wakeMs = 40 * 60_000, screenMs = 44 * 60_000, screenPct = 9.0),
+            BackgroundUse("i", "Banca", mah = 185.0, pct = 4.2, screenMs = 8 * 60_000, screenPct = 3.5),
+            BackgroundUse("z", "Zitta", mah = 250.0, pct = 5.8, screenMs = 2 * 60_000, screenPct = .8),
+        )
+        assertEquals(listOf("z" to 5.0), Analyzer.hidden(d, found, emptyMap(), used, emptyList(), emptySet()).guilty.map { it.pkg to it.pct!! })
     }
 
     @Test fun `le fasce di rete`() {
@@ -772,8 +779,8 @@ class AnalyzerTest {
 
     @Test fun `legge i conti di Android`() {
         val r = BatteryStatsParser.parse(
-            sequenceOf("9,0,i,vers,36,1,A,B", "9,10123,l,pwi,uid,45.6,0,10.1,2.2", "9,10123,l,awl,600000,300000", "9,0,l,pwi,scrn,200,0,0,0", "9,1000,l,pwi,uid,12,1,0,0", "9,10123,h,x", "rotta"),
-        ).associateBy { it.uid }
+            sequenceOf("9,0,i,vers,36,1,A,B", "9,10123,l,pwi,uid,45.6,0,10.1,2.2", "9,10123,l,awl,600000,300000", "9,0,l,pwi,scrn,200,0,0,0", "9,1000,l,pwi,uid,12,1,0,0", "9,10123,h,x", "rotta", "9,0,l,bt,0,55000,40000,60000,45000,1760000000000,30000,20000"),
+        ).also { assertEquals(1_760_000_000_000L, it.since) }.uids.associateBy { it.uid }
         assertEquals(45.6, r[10123]!!.mah, 0.0); assertEquals(600000, r[10123]!!.wakeMs)
         assertEquals(setOf(10123, 1000), r.keys)
     }
