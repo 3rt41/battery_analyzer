@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 val s by vm.state.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableStateOf(Tab.NOW) }
                 var settings by rememberSaveable { mutableStateOf(false) }
-                val actions = Actions(::grantUsage, ::allowBackground, ::openApp, vm::select, { settings = true }, vm::normal, vm::explain)
+                val actions = remember { Actions(::grantUsage, ::allowBackground, ::openApp, vm::select, vm::normal, vm::explain) }
                 Shell(s, tab, settings, { tab = it }, { settings = it }, actions) {
                     SettingsScreen(s, pila.prefs, actions, vm::refresh, vm::report) {
                         lifecycleScope.launch(Dispatchers.IO) { pila.store.clear(); vm.refresh() }

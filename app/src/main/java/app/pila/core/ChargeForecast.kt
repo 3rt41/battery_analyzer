@@ -29,7 +29,7 @@ object ChargeForecast {
         var prev: Sample? = null
         for (b in run) {
             val p = prev
-            if (p != null && (b.gap || b.level < p.level)) at = null
+            if (p != null && (b.gap || b.level < p.level || b.elapsed <= p.elapsed)) at = null
             else if (p != null && b.level > p.level) {
                 // Il primo livello è incompleto: si parte dal primo scatto.
                 at?.let { a -> for (l in a.level until b.level) out[l] = (b.elapsed - a.elapsed).toDouble() / (b.level - a.level) }

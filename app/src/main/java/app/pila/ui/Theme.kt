@@ -66,7 +66,6 @@ object Pila {
     val colors: Palette @Composable get() = LocalPalette.current
 
     val hero = TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 104.sp, lineHeight = 104.sp, letterSpacing = (-0.045).em)
-    val big = TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 76.sp, lineHeight = 80.sp, letterSpacing = (-0.04).em)
     val screen = TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.02).em)
     val title = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp)
     val figure = TextStyle(fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.02).em)

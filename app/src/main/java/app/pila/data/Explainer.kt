@@ -71,12 +71,12 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
         while (i < all.size) {
             if (!all[i].onBattery) { i++; continue }
             var j = i
-            while (j < all.lastIndex && all[j + 1].onBattery) j++
+            while (j < all.lastIndex && all[j + 1].onBattery && !Analyzer.refilled(all[j], all[j + 1])) j++
             if (all[i].level - all[j].level >= 20) runs += i..j
             i = j + 1
         }
         // Quella in corso c'è sempre, anche se è appena cominciata.
-        val now = all.lastIndex.takeIf { it >= 0 && all[it].onBattery && runs.lastOrNull()?.last != it }?.let { z -> all.indexOfLast { !it.onBattery } + 1..z }?.takeIf { it.first < it.last }
+        val now = all.lastIndex.takeIf { it >= 0 && all[it].onBattery && runs.lastOrNull()?.last != it }?.let { z -> (z downTo 1).firstOrNull { !all[it - 1].onBattery || Analyzer.refilled(all[it - 1], all[it]) }.let { a -> (a ?: 0)..z } }?.takeIf { it.first < it.last }
         val shown = listOfNotNull(now) + runs.takeLast(2).reversed()
         return "Pila, registro delle scariche. Capacità ${fullMah?.toInt()} mAh, contatore al 100% ${Episode.fullCounter(all.takeLast(2000))?.let { (it / 1000).toInt() }}\n\n" +
             shown.joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) }.ifEmpty { "Nessuna scarica negli ultimi 8 giorni" } + if (usage.granted()) "\n\n" + compared(fullMah) else ""
@@ -90,7 +90,7 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             appendLine("${it.pkg} ${Fmt.dec(it.offMs / 3.6e6)} ${it.rate?.let(Fmt::dec) ?: "-"} ${Fmt.dec(it.restMs / 3.6e6)} ${it.restRate?.let(Fmt::dec) ?: "-"}${if (it.guilty) " PESA" else ""}${if (usage.installed(it.pkg)) "" else " disinstallata"}")
         }
         appendLine("Usate di recente come servizio: " + usage.servicesSince(now - DAY).joinToString())
-        usage.precise()?.let { l -> appendLine("Conti di Android da ${l.since?.let(Fmt::dayTime)}, mAh e minuti sveglia: " + l.list.take(25).joinToString { "${it.label} ${it.mah?.toInt()} ${it.wakeMs / 60_000}" }) } ?: appendLine("Conti di Android: non autorizzati")
+        usage.precise()?.let { l -> appendLine("Conti di Android da ${l.since?.let(Fmt::dayTime)}, mAh e minuti sveglia: " + l.list.take(25).joinToString { "${it.label} ${it.mah.toInt()} ${it.wakeMs / 60_000}" }) } ?: appendLine("Conti di Android: non autorizzati")
     }
 
     private fun discharge(s: List<Sample>, fullMah: Double?) = buildString {
@@ -154,7 +154,7 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             appendLine("${Fmt.timeSec(b.ts)} ${b.level} ${if (b.screenOn) "on" else if (b.dark) "auto" else "off"}${if (b.onBattery) "" else "+spina"} ${b.currentMa} ${b.mv} ${b.temp / 10.0} ${b.chargeUah / 1000} $net ${b.signal} ${up ?: "-"}${if (b.gap) " buco" else ""}")
             p = b
         }
-        appendLine("\nDoze: " + store.doze().filter { it.ts in a..z }.joinToString { "${Fmt.timeSec(it.ts)}=${it.mode}" })
+        appendLine("\nDoze: " + store.doze(a).filter { it.ts in a..z }.joinToString { "${Fmt.timeSec(it.ts)}=${it.mode}" })
         if (!granted) { appendLine("Accesso ai dati di utilizzo non attivo"); return@buildString }
         appendLine("\nServizi in primo piano nel tratto: " + service.joinToString { "${it.first} ${it.second / 60_000} min" })
         appendLine("Servizi visti dall'inizio in poi: " + usage.servicesSince(x.start).joinToString())

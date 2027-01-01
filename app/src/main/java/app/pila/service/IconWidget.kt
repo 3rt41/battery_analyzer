@@ -14,6 +14,7 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.util.Log
 import android.widget.RemoteViews
+import androidx.core.graphics.createBitmap
 import app.pila.MainActivity
 import app.pila.PilaApp
 import app.pila.R
@@ -55,7 +56,7 @@ class IconWidget : AppWidgetProvider() {
 
         /** Stessi colori del pannello nella pagina Ora. */
         fun draw(c: Context, level: Int, charging: Boolean, size: Int = 216): Bitmap {
-            val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val b = createBitmap(size, size)
             val g = Canvas(b)
             val n = size.toFloat()
             val low = level <= 15 && !charging

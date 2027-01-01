@@ -53,6 +53,8 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
     private val cache = ArrayList<Sample>()
     private var loaded = false
     private var applied = CellScale()
+    /** C'è stata almeno una lettura senza data: prima della prossima c'è un vuoto. */
+    private var lost = false
     private val _version = MutableStateFlow(0)
 
     /** Cambia a ogni nuova lettura. */
@@ -63,6 +65,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         val wanted = scale()
         if (loaded && wanted == applied) return
         cache.clear()
+        marked = null
         fullAge = 0
         applied = wanted
         val db = helper.writableDatabase
@@ -84,11 +87,16 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         loaded = true
     }
 
-    /** @param s lettura grezza: nel database resta com'è, in memoria va corretta per le celle. */
+    /** @param raw lettura grezza: nel database resta com'è, in memoria va corretta per le celle. */
     @Synchronized
-    fun add(s: Sample) {
+    fun add(raw: Sample) {
         load()
+        // Dopo una batteria scollegata l'orologio riparte da anni fa: una lettura così cancellerebbe tutto lo storico.
+        if (raw.ts < CLOCK) { lost = true; return }
+        val s = if (lost) raw.copy(gap = true) else raw
+        lost = false
         append(applied.apply(s))
+        if (s.ts - cache.first().ts > KEEP_MS + DAY) cache.subList(0, cache.indexOfFirst { it.ts >= s.ts - KEEP_MS }).clear()
         helper.writableDatabase.insert("sample", null, ContentValues().apply {
             put("ts", s.ts); put("elapsed", s.elapsed); put("uptime", s.uptime); put("level", s.level)
             put("charge", s.chargeUah); put("ma", s.currentMa); put("mv", s.mv); put("temp", s.temp)
@@ -99,6 +107,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
     }
 
     private fun append(s: Sample) {
+        marked = null
         // Se l'orologio è stato spostato indietro l'ordine salta: si scartano le letture "future".
         while (cache.isNotEmpty() && cache.last().ts > s.ts) cache.removeAt(cache.lastIndex)
         cache.lastOrNull()?.let { Analyzer.bridge(it, s) }?.let(cache::add)
@@ -114,49 +123,76 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         return full
     }
 
+    /** Tutto lo storico con i ricalcoli segnati: una copia, buona fino alla prossima lettura. */
+    private var marked: List<Sample>? = null
+
     @Synchronized
-    fun samples(from: Long = 0): List<Sample> { load(); return Slips.mark(ArrayList(Analyzer.slice(cache, from)), reference()) }
+    fun samples(from: Long = 0): List<Sample> {
+        load()
+        marked?.let { return Analyzer.slice(it, from) }
+        if (from <= 0) return Slips.mark(ArrayList(cache), reference()).also { marked = it }
+        // Un ricalcolo si riconosce solo guardando la pausa intera: si parte dal suo inizio, e poi si ritaglia.
+        val x = Analyzer.slice(cache, from)
+        var a = cache.size - x.size
+        while (a in 1..cache.lastIndex && !cache[a].gap && cache[a - 1].onBattery && !cache[a - 1].screenOn) a--
+        return Analyzer.slice(Slips.mark(ArrayList(cache.subList(a, cache.size)), reference()), from)
+    }
 
     fun addDoze(m: DozeMark) {
         helper.writableDatabase.insert("doze", null, ContentValues().apply { put("ts", m.ts); put("mode", m.mode); put("start", if (m.start) 1 else 0) })
         _version.update { it + 1 }
     }
 
-    fun doze(): List<DozeMark> =
-        helper.readableDatabase.rawQuery("SELECT ts, mode, start FROM doze ORDER BY ts", null).use { c ->
+    /** I cambi di doze da [from] in poi, e quello prima: dice com'era il telefono in quel momento. */
+    fun doze(from: Long = 0): List<DozeMark> =
+        helper.readableDatabase.rawQuery(
+            "SELECT ts, mode, start FROM doze WHERE ts >= (SELECT COALESCE(MAX(ts), 0) FROM doze WHERE ts <= ?) ORDER BY ts", arrayOf(from.toString()),
+        ).use { c ->
             List(c.count) { c.moveToNext(); DozeMark(c.getLong(0), c.getInt(1), c.getInt(2) == 1) }
         }
 
     @Synchronized
     fun last(): Sample? { load(); return cache.lastOrNull() }
 
+    private var measured: List<CapacityMeasure>? = null
+
     /** @param m valori grezzi: la correzione per le celle si applica in lettura. */
+    @Synchronized
     fun addMeasure(m: CapacityMeasure) {
         helper.writableDatabase.insertWithOnConflict(
             "measure", null,
             ContentValues().apply { put("start", m.start); put("points", m.points); put("counter", m.counterMah); put("current", m.currentMah) },
             SQLiteDatabase.CONFLICT_REPLACE,
         )
+        measured = null
     }
 
-    fun rawMeasures(): List<CapacityMeasure> =
+    @Synchronized
+    fun rawMeasures(): List<CapacityMeasure> = measured ?:
         helper.readableDatabase.rawQuery("SELECT start, points, counter, current FROM measure ORDER BY start", null).use { c ->
             List(c.count) { c.moveToNext(); CapacityMeasure(c.getLong(0), c.getInt(1), c.getDouble(2), c.getDouble(3)) }
-        }
+        }.also { measured = it }
 
     fun measures(): List<CapacityMeasure> = scale().let { k -> rawMeasures().map { it.scaled(k) } }
 
     @Synchronized
     fun clear() {
         helper.writableDatabase.apply { delete("sample", null, null); delete("measure", null, null); delete("doze", null, null) }
+        prefs.forget()
         cache.clear()
+        marked = null
+        measured = null
         fullAge = 0
         loaded = true
         _version.update { it + 1 }
     }
 
     private companion object {
-        const val KEEP_MS = 45L * 86_400_000
+        const val DAY = 86_400_000L
+        const val KEEP_MS = 45 * DAY
+
+        /** 1 gennaio 2025: prima Pila non esisteva. */
+        const val CLOCK = 1_735_689_600_000L
 
         /** Una riga per ricarica lunga: resta anche quando i campioni vecchi vengono eliminati. */
         const val MEASURE = "CREATE TABLE measure(start INTEGER PRIMARY KEY, points INTEGER, counter REAL, current REAL)"

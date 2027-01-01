@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,7 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
     val c = Pila.colors
     Panel {
         Title("Avvisi")
-        var limit by remember { mutableStateOf(prefs.chargeLimit) }
+        var limit by remember { mutableIntStateOf(prefs.chargeLimit) }
         Text("Avvisami quando la carica arriva a", Modifier.padding(top = 14.dp, bottom = 8.dp), style = Pila.body, color = c.ink)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 80, 85, 90).forEach { v ->
@@ -191,6 +192,8 @@ private fun Permission(title: String, note: String, ok: Boolean, grant: () -> Un
 @Composable
 private fun NumberField(label: String, hint: String, help: String, initial: Int, range: IntRange, set: (Int) -> Unit) {
     var text by remember { mutableStateOf(if (initial > 0) "$initial" else "") }
+    // Un numero fuori misura non viene usato, e si deve vedere.
+    val wrong = (text.toIntOrNull() ?: 0).let { it != 0 && it !in range }
     OutlinedTextField(
         text,
         { v ->
@@ -199,7 +202,8 @@ private fun NumberField(label: String, hint: String, help: String, initial: Int,
             if (n == 0 || n in range) set(n)
         },
         Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
-        label = { Text(label) }, placeholder = { Text(hint) }, supportingText = { Text(help) },
+        label = { Text(label) }, placeholder = { Text(hint) }, isError = wrong,
+        supportingText = { Text(if (wrong) "Deve stare tra ${Fmt.int(range.first.toDouble())} e ${Fmt.int(range.last.toDouble())}" else help) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }

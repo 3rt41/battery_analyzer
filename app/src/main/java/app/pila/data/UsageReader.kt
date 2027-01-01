@@ -12,7 +12,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
 import android.os.SystemClock
-import app.pila.core.BackgroundUse
+import app.pila.core.AppEnergy
 import app.pila.core.Busy
 import app.pila.core.EventLog
 import app.pila.core.Fmt
@@ -36,7 +36,7 @@ data class UsageTimeline(
 }
 
 /** I conti ufficiali di Android e da quando valgono. */
-data class Accounts(val since: Long?, val list: List<BackgroundUse>)
+data class Accounts(val since: Long?, val list: List<AppEnergy>)
 
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
 class UsageReader(private val ctx: Context) {
@@ -147,32 +147,6 @@ class UsageReader(private val ctx: Context) {
         return UsageTimeline(fg, screen, service, known, unsure)
     }
 
-    /** Indizi sul background: servizi attivi e traffico di rete, le due attività che impediscono il riposo. */
-    fun background(from: Long, to: Long, service: Map<String, List<LongRange>>): List<BackgroundUse> {
-        val bytes = HashMap<String, Long>()
-        // Ogni app compare in molte righe: il nome si chiede una volta sola.
-        val owner = HashMap<Int, String>()
-        val nsm = ctx.getSystemService(NetworkStatsManager::class.java)
-        @Suppress("DEPRECATION")
-        for (type in intArrayOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) {
-            runCatching {
-                nsm.querySummary(type, null, from, to).use { stats ->
-                    val b = NetworkStats.Bucket()
-                    while (stats.hasNextBucket()) {
-                        stats.getNextBucket(b)
-                        if (b.state == NetworkStats.Bucket.STATE_FOREGROUND) continue
-                        val p = owner.getOrPut(b.uid) { packageOf(b.uid) ?: "" }.ifEmpty { null } ?: continue
-                        bytes.merge(p, b.rxBytes + b.txBytes, Long::plus)
-                    }
-                }
-            }
-        }
-        bytes.remove(ctx.packageName)
-        return (bytes.keys + service.keys)
-            .map { BackgroundUse(it, label(it), bytes[it] ?: 0) }
-            .filter { it.pkg in service || it.bytes >= 5_000_000 }
-    }
-
     /** Traffico per app, compreso il sistema e l'hotspot, dal più grande. */
     fun traffic(from: Long, to: Long): List<Pair<String, Long>> {
         val by = HashMap<Int, Long>()
@@ -232,10 +206,10 @@ class UsageReader(private val ctx: Context) {
             val now = System.currentTimeMillis()
             val list = stats.uids.map { u ->
                 val pkg = packageOf(u.uid)
-                BackgroundUse(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), mah = u.mah, wakeMs = u.wakeMs)
-            }.filter { it.mah!! >= 1 }
+                AppEnergy(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), u.mah, wakeMs = u.wakeMs)
+            }.filter { it.mah >= 1 }
                 .groupBy { it.label }
-                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah!! }, wakeMs = l.sumOf { it.wakeMs }) }
+                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah }, wakeMs = l.sumOf { it.wakeMs }) }
                 .sortedByDescending { it.mah }
             Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list)
         }.getOrNull()?.takeIf { it.list.isNotEmpty() }

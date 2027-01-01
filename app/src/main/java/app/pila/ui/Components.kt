@@ -97,15 +97,15 @@ fun Fact(label: String, value: String, note: String? = null) {
     }
 }
 
-data class LevelLook(val icon: ImageVector, val color: Color, val word: String)
+data class LevelLook(val icon: ImageVector, val color: Color)
 
 @Composable
 fun look(l: Level) = when (l) {
-    Level.UNKNOWN -> LevelLook(Icons.Rounded.HourglassEmpty, Pila.colors.muted, "In misura")
-    Level.LOW -> LevelLook(Icons.Rounded.CheckCircle, Pila.colors.energy, "Contenuto")
-    Level.NORMAL -> LevelLook(Icons.Rounded.CheckCircle, Pila.colors.energy, "Normale")
-    Level.HIGH -> LevelLook(Icons.Rounded.Warning, Pila.colors.high, "Alto")
-    Level.SEVERE -> LevelLook(Icons.Rounded.Error, Pila.colors.severe, "Eccessivo")
+    Level.UNKNOWN -> LevelLook(Icons.Rounded.HourglassEmpty, Pila.colors.muted)
+    Level.LOW -> LevelLook(Icons.Rounded.CheckCircle, Pila.colors.energy)
+    Level.NORMAL -> LevelLook(Icons.Rounded.CheckCircle, Pila.colors.energy)
+    Level.HIGH -> LevelLook(Icons.Rounded.Warning, Pila.colors.high)
+    Level.SEVERE -> LevelLook(Icons.Rounded.Error, Pila.colors.severe)
 }
 
 @Composable

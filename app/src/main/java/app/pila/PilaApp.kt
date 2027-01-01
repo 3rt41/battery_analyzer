@@ -1,6 +1,7 @@
 package app.pila
 
 import android.app.Application
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import app.pila.core.Analyzer
@@ -20,6 +21,11 @@ class PilaApp : Application() {
     val store by lazy { Store(this, prefs, battery::scale) }
     val battery by lazy { BatteryReader(this, prefs) }
     val usage by lazy { UsageReader(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (prefs.foreign(Build.MODEL)) store.clear()
+    }
 
     // Processore usato con l'app aperta: il resto è il costo del monitoraggio.
     private var uiCpu = 0L
@@ -79,10 +85,15 @@ class PilaApp : Application() {
     private var typical: Pair<Long, Map<Int, Double>>? = null
 
     /** La ricarica in corso, fino a questa lettura. */
-    private fun run(now: Sample) = store.samples(now.ts - 12 * 3_600_000L).filter { it.elapsed < now.elapsed }.takeLastWhile { !it.onBattery } + now
+    private fun run(now: Sample): List<Sample> {
+        val s = store.samples(now.ts - 12 * 3_600_000L).filter { it.ts < now.ts } + now
+        var a = s.lastIndex
+        while (a > 0 && !s[a - 1].onBattery && s[a - 1].elapsed < s[a].elapsed) a--
+        return s.subList(a, s.size)
+    }
 
     /** Collegato, ma la carica non sale. */
-    fun stalled(now: Sample) = !now.onBattery && ChargeForecast.stalled(run(now), health().run { fullMah ?: designMah })
+    fun stalled(now: Sample) = !now.onBattery && ChargeForecast.stalled(run(now), full())
 
     /** Quanto manca al 100%, dalle ricariche fatte su questo telefono; finché non bastano, la stima di Android o quella dalla velocità di adesso. */
     @Synchronized
@@ -91,11 +102,14 @@ class PilaApp : Application() {
         // Le ricariche passate non cambiano durante questa: si leggono una volta sola.
         val past = typical?.takeIf { it.first == run.first().ts }?.second
             ?: ChargeForecast.typical(store.samples(now.ts - 30 * 86_400_000L).filter { it.ts < run.first().ts }).also { typical = run.first().ts to it }
-        return ChargeForecast.toFull(past, run) ?: battery.msToFull() ?: ChargeForecast.rough(run, health().run { fullMah ?: designMah })
+        return ChargeForecast.toFull(past, run) ?: battery.msToFull() ?: ChargeForecast.rough(run, full())
     }
 
     fun health(): Health {
         val f = battery.facts()
         return Analyzer.health(store.measures(), f.designMah, f.officialHealth)
     }
+
+    /** I mAh di una carica piena: misurati, o quelli di fabbrica finché non si sa. */
+    fun full(): Double? = health().run { fullMah ?: designMah }
 }

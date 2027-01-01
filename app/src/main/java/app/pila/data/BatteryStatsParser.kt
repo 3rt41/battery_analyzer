@@ -12,8 +12,9 @@ object BatteryStatsParser {
         val mah = HashMap<Int, Double>()
         val wake = HashMap<Int, Long>()
         for (line in lines) {
+            // Ci sono decine di migliaia di righe e ne servono poche: si scartano prima di spezzarle. "l" = dall'ultima carica completa
+            if (",l,pwi,uid," !in line && ",l,awl," !in line && ",l,bt," !in line) continue
             val f = line.split(',')
-            // "l" = dall'ultima carica completa
             if (f.size < 6 || f[2] != "l") continue
             val uid = f[1].toIntOrNull() ?: continue
             when (f[3]) {

@@ -46,10 +46,6 @@ data class DrainStats(
     val offMs: Long,
     val onPct: Double,
     val offPct: Double,
-    val awakeOffMs: Long,
-    val avgBrightness: Int?,
-    val weakSignalShare: Double?,
-    val maxTemp: Int,
 ) {
     val totalPct get() = onPct + offPct
     val totalMs get() = onMs + offMs
@@ -59,7 +55,6 @@ data class DrainStats(
     val onReady get() = onMs >= JUDGE_ON
     val offReady get() = offMs >= JUDGE_OFF
     val mixedRate get() = if (totalMs < MIN_OFF || totalPct < 1) null else totalPct / (totalMs / HOUR)
-    val awakeOffShare get() = if (offMs < HOUR) null else awakeOffMs.toDouble() / offMs
 
     private fun rate(pct: Double, ms: Long, min: Long) = if (ms < min) null else pct / (ms / HOUR)
 
@@ -74,8 +69,6 @@ data class DrainStats(
 
 enum class Level { UNKNOWN, LOW, NORMAL, HIGH, SEVERE }
 
-enum class Cause { AWAKE, SIGNAL, BRIGHTNESS, APP, BACKGROUND, HEAT, BASELINE, HISTORY }
-
 /** Giorni con consumo sopra la norma tra gli ultimi [DAYS]. */
 data class History(val onDays: Int = 0, val offDays: Int = 0) {
     companion object {
@@ -85,33 +78,22 @@ data class History(val onDays: Int = 0, val offDays: Int = 0) {
     }
 }
 
-data class Finding(val cause: Cause, val title: String, val detail: String, val pkg: String? = null)
-
-data class Verdict(val overall: Level, val on: Level, val off: Level, val findings: List<Finding>)
+data class Verdict(val overall: Level, val on: Level, val off: Level)
 
 data class AppDrain(val pkg: String, val label: String, val ms: Long, val pct: Double) {
     val rate get() = if (ms < 5 * 60_000 || (pct < 1 && ms < 15 * 60_000)) null else pct / (ms / DrainStats.HOUR)
 }
 
-/** Attività di un'app mentre non è a schermo. [mah] e [wakeMs] arrivano solo dalla modalità precisa. */
-data class BackgroundUse(
-    val pkg: String,
-    val label: String,
-    val bytes: Long = 0,
-    val mah: Double? = null,
-    val wakeMs: Long = 0,
-    /** A schermo spento con l'app attiva: tempo, % consumata e ritmo; [restRate] è il ritmo quando non lavora. */
-    val offMs: Long = 0,
-    val pct: Double? = null,
-    val rate: Double? = null,
-    val restRate: Double? = null,
-    /** Nello stesso periodo di [mah]: tempo con l'app sullo schermo, e quanto è sceso il telefono intanto. Null se non si sa. */
-    val screenMs: Long? = null,
-    val screenPct: Double? = null,
-) {
-    /** Con l'app attiva la batteria cala nettamente più in fretta. */
-    val weighs get() = rate != null && restRate != null && rate - restRate >= 0.3 && rate >= restRate * 1.2
-}
+/**
+ * Quanto ha usato un'app secondo i conti di Android, aperta o no: arrivano solo con la modalità precisa.
+ * @param pkg vuoto per le parti del sistema
+ * @param pct [mah] in percentuale della batteria, null se non se ne sa la capacità
+ * @param screenMs nello stesso periodo, il tempo con l'app sullo schermo, e [screenPct] quanto è sceso il telefono intanto; null se non si sa
+ */
+data class AppEnergy(
+    val pkg: String, val label: String, val mah: Double, val wakeMs: Long = 0,
+    val pct: Double? = null, val screenMs: Long? = null, val screenPct: Double? = null,
+)
 
 /**
  * Un'app che consuma a schermo spento. [rate] è il ritmo mentre lavora, [restRate] quello alla stessa ora e con la stessa rete
@@ -134,10 +116,7 @@ data class ChargeSession(
     val end: Long,
     val fromLevel: Int,
     val toLevel: Int,
-    val avgW: Double,
     val maxW: Double,
-    val maxTemp: Int,
-    val plugged: Int,
     val addedMah: Double,
     val points: List<Pair<Long, Double>>,
     /** mAh entrati secondo la corrente misurata, fino al 100%. */
@@ -155,11 +134,7 @@ data class Health(
     val designMah: Double?,
     val confidence: Confidence,
     val measures: Int = 0,
-    /** Ricariche scartate perché le misure non tornavano. */
-    val rejected: Int = 0,
 )
-
-data class Habits(val hotMs: Long, val fullPluggedMs: Long, val deepDischarges: Int, val days: Int)
 
 /**
  * @param ms acceso e in uso: i tratti [idle] non ci sono

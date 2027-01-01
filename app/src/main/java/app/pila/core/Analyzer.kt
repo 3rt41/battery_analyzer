@@ -54,6 +54,9 @@ object Analyzer {
         return if (a >= b) emptyList() else s.subList(a, b)
     }
 
+    /** Caricato da spento: il cavo non si è visto, ma alla riaccensione il livello è più alto. */
+    fun refilled(a: Sample, b: Sample) = b.gap && a.onBattery && b.onBattery && b.level - a.level >= TOP_UP
+
     /**
      * L'ultima scarica: quella in corso, o quella finita quando è stato attaccato il caricatore.
      * Un collegamento che aggiunge meno di [TOP_UP] punti non è una ricarica, e non la fa ripartire da zero.
@@ -64,14 +67,14 @@ object Analyzer {
             while (end >= 0 && !s[end].onBattery) end--
             if (end < 0) return null
             var start = end
-            while (start > 0) {
+            while (start > 0 && !refilled(s[start - 1], s[start])) {
                 if (s[start - 1].onBattery) { start--; continue }
                 var plug = start - 1
                 while (plug > 0 && !s[plug - 1].onBattery) plug--
                 if (plug == 0 || s[start].level - s[plug].level >= TOP_UP) break
                 start = plug - 1
             }
-            val stop = if (end < s.lastIndex) end + 1 else end
+            val stop = if (end < s.lastIndex && !s[end + 1].gap) end + 1 else end
             val current = end == s.lastIndex
             // Un distacco di pochi minuti durante una ricarica non è una scarica.
             if (current || s[stop].ts - s[start].ts > 10 * 60_000) return s[start].ts..s[stop].ts
@@ -150,36 +153,19 @@ object Analyzer {
     fun drain(s: List<Sample>, fullMah: Double?, skip: Busy = Busy()): DrainStats {
         val outOn = Outside(skip.on); val outOff = Outside(skip.off)
         val counter = counterUsable(s, fullMah)
-        var onMs = 0L; var offMs = 0L; var awake = 0L
+        var onMs = 0L; var offMs = 0L
         var on = 0.0; var off = 0.0
-        var brightSum = 0.0; var brightMs = 0L
-        var weakMs = 0L; var signalMs = 0L
-        var maxTemp = 0
         intervals(s) { a, b, all ->
             if (!a.onBattery) return@intervals
             val share = (if (a.screenOn) outOn else outOff).share(a.ts, b.ts)
             val dt = (all * share).toLong()
             if (dt <= 0) return@intervals
             val pct = drop(a, b, counter) * share
-            maxTemp = max(maxTemp, max(a.temp, b.temp))
-            if (a.signal >= 0) {
-                signalMs += dt
-                if (a.signal <= 1) weakMs += dt
-            }
-            if (a.screenOn) {
-                onMs += dt; on += pct
-                if (a.brightness >= 0) { brightSum += a.brightness.toDouble() * dt; brightMs += dt }
-            } else {
-                offMs += dt; off += pct
-                awake += ((b.uptime - a.uptime).coerceIn(0, all) * share).toLong()
-            }
+            if (a.screenOn) { onMs += dt; on += pct } else { offMs += dt; off += pct }
         }
         return DrainStats(
             from = s.firstOrNull()?.ts ?: 0, to = s.lastOrNull()?.ts ?: 0,
-            onMs = onMs, offMs = offMs, onPct = max(0.0, on), offPct = max(0.0, off), awakeOffMs = awake,
-            avgBrightness = if (brightMs > 0) (brightSum / brightMs).roundToInt() else null,
-            weakSignalShare = if (signalMs > HOUR) weakMs.toDouble() / signalMs else null,
-            maxTemp = maxTemp,
+            onMs = onMs, offMs = offMs, onPct = max(0.0, on), offPct = max(0.0, off),
         )
     }
 
@@ -220,91 +206,24 @@ object Analyzer {
         else -> Level.SEVERE
     }
 
-    fun verdict(
-        d: DrainStats,
-        baseline: DrainStats?,
-        apps: List<AppDrain>,
-        background: List<BackgroundUse>,
-        history: History = History(),
-    ): Verdict {
-        val out = ArrayList<Finding>()
-
-        // Oltre alle soglie assolute conta la tua media: 1,6 volte il solito è comunque un'anomalia.
-        fun judge(rate: Double?, base: Double?, limits: DoubleArray, name: String): Level {
-            var l = classify(rate, limits)
-            if (rate != null && base != null && base > 0 && rate > limits[0] && rate / base >= 1.6) {
-                if (l < Level.HIGH) l = Level.HIGH
-                out += Finding(
-                    Cause.BASELINE, "Più del tuo solito $name",
-                    "${Fmt.dec(rate)}%/h contro una tua media di ${Fmt.dec(base)}%/h",
-                )
-            }
-            return l
+    /** @param baseline i giorni precedenti: oltre alle soglie conta la tua media, 1,6 volte il solito è comunque un'anomalia */
+    fun verdict(d: DrainStats, baseline: DrainStats?, history: History = History()): Verdict {
+        fun judge(rate: Double?, base: Double?, limits: DoubleArray): Level {
+            val l = classify(rate, limits)
+            return if (rate != null && base != null && base > 0 && rate > limits[0] && rate / base >= 1.6) maxOf(l, Level.HIGH) else l
         }
-        val baseOn = baseline?.takeIf { it.onMs >= 3 * HOUR }?.onRate
-        val baseOff = baseline?.takeIf { it.offMs >= 12 * HOUR }?.offRate
         // Finché i dati sono pochi il ritmo si mostra, ma non si giudica.
-        val on = judge(d.onRate.takeIf { d.onReady }, baseOn, ON_LIMITS, "a schermo acceso")
-        val off = judge(d.offRate.takeIf { d.offReady }, baseOff, OFF_LIMITS, "a schermo spento")
-
-        if (off >= Level.HIGH) {
-            d.awakeOffShare?.takeIf { it >= 0.35 }?.let {
-                out += Finding(
-                    Cause.AWAKE, "Il telefono non riposa",
-                    "A schermo spento è rimasto sveglio il ${(it * 100).roundToInt()}% del tempo: qualcosa lavora in background",
-                )
-            }
-            background.firstOrNull()?.let(::backgroundFinding)?.let { out += it }
-        }
-        if (on >= Level.HIGH || off >= Level.HIGH) {
-            d.weakSignalShare?.takeIf { it >= 0.4 }?.let {
-                out += Finding(
-                    Cause.SIGNAL, "Segnale debole",
-                    "Per il ${(it * 100).roundToInt()}% del tempo la rete aveva al massimo una tacca, e la radio consuma di più",
-                )
-            }
-        }
-        if (on >= Level.HIGH) {
-            val total = apps.sumOf { it.pct }
-            apps.firstOrNull()?.takeIf { it.pct >= 1 && it.pct >= total * 0.25 }?.let {
-                out += Finding(
-                    Cause.APP, "${it.label} è l'app che pesa di più",
-                    "${Fmt.dec(it.pct)}% di batteria in ${Fmt.duration(it.ms)}", it.pkg,
-                )
-            }
-            val avg = d.onRate ?: 0.0
-            apps.drop(1).filter { it.pct >= 1 && it.ms >= 5 * 60_000 }
-                .maxByOrNull { it.rate ?: 0.0 }
-                ?.takeIf { (it.rate ?: 0.0) >= avg * 1.4 }?.let {
-                    out += Finding(
-                        Cause.APP, "${it.label} consuma in fretta",
-                        "${Fmt.dec(it.rate!!)}%/h mentre la usi, contro una media di ${Fmt.dec(avg)}%/h", it.pkg,
-                    )
-                }
-            d.avgBrightness?.takeIf { it >= 70 }?.let {
-                out += Finding(Cause.BRIGHTNESS, "Luminosità alta", "In media al $it% del massimo")
-            }
-        }
-        if (d.maxTemp >= 420) {
-            out += Finding(
-                Cause.HEAT, "Batteria calda", "Ha toccato i ${Fmt.dec(d.maxTemp / 10.0)} °C: consuma di più e si usura prima",
-            )
-        }
+        val on = judge(d.onRate.takeIf { d.onReady }, baseline?.takeIf { it.onMs >= 3 * HOUR }?.onRate, ON_LIMITS)
+        val off = judge(d.offRate.takeIf { d.offReady }, baseline?.takeIf { it.offMs >= 12 * HOUR }?.offRate, OFF_LIMITS)
         // Uno stato che ha tolto meno di 2 punti non può rendere "eccessivo" il quadro generale.
         val overall = maxOf(
             if (d.onPct >= 2 || off == Level.UNKNOWN) on else Level.UNKNOWN,
             if (d.offPct >= 2 || on == Level.UNKNOWN) off else Level.UNKNOWN,
         ).let { if (it == Level.UNKNOWN) maxOf(minOf(on, Level.NORMAL), minOf(off, Level.NORMAL)) else it }
-        if (overall < Level.HIGH) return Verdict(overall, on, off, out.sortedBy { it.cause == Cause.BASELINE })
-
         // I ritmi restano quelli misurati; il giudizio è severo solo se il problema si ripete da giorni.
         val days = max(if (on >= Level.HIGH) history.onDays else 0, if (off >= Level.HIGH) history.offDays else 0)
-        val repeated = days >= History.REPEATED
-        out += if (repeated) Finding(Cause.HISTORY, "Si ripete da giorni", "Consumo sopra la norma in $days degli ultimi ${History.DAYS} giorni")
-        else Finding(Cause.HISTORY, "Per ora è un episodio", "Se si ripete per almeno ${History.REPEATED} giorni in una settimana te lo segnalo come problema")
-        val judged = if (repeated) overall else if (overall == Level.SEVERE) Level.HIGH else Level.NORMAL
-        // La causa concreta prima del confronto con la media e con lo storico.
-        return Verdict(judged, on, off, out.sortedBy { when (it.cause) { Cause.HISTORY -> 2; Cause.BASELINE -> 1; else -> 0 } })
+        val judged = if (overall < Level.HIGH || days >= History.REPEATED) overall else if (overall == Level.SEVERE) Level.HIGH else Level.NORMAL
+        return Verdict(judged, on, off)
     }
 
     /** Quanti degli ultimi giorni, fino a [until], hanno avuto un consumo sopra la norma misurato abbastanza a lungo. */
@@ -323,18 +242,6 @@ object Analyzer {
     fun standbyAnomaly(d: DrainStats): Boolean {
         val rate = d.offRate ?: return false
         return d.offReady && rate > OFF_LIMITS[2] || d.offMs >= 6 * HOUR && rate > OFF_LIMITS[1]
-    }
-
-    private fun backgroundFinding(b: BackgroundUse): Finding? {
-        val detail = when {
-            b.mah != null -> "${b.mah.roundToInt()} mAh secondo Android" +
-                if (b.wakeMs > 60_000) ", e ha tenuto sveglio il telefono per ${Fmt.duration(b.wakeMs)}" else ""
-            b.weighs -> "Mentre lavora in background la batteria cala del ${Fmt.dec(b.rate!!)}% all'ora, altrimenti del ${Fmt.dec(b.restRate!!)}%"
-            b.bytes >= 100_000_000 -> "Ha scambiato ${Fmt.bytes(b.bytes)} in background"
-            else -> return null
-        }
-        val title = if (b.mah != null) "${b.label} è l'app che consuma di più" else "${b.label} è la prima indiziata"
-        return Finding(Cause.BACKGROUND, title, detail, b.pkg)
     }
 
     /** Ore di autonomia residua: mix reale, solo schermo acceso, solo standby. */
@@ -366,16 +273,14 @@ object Analyzer {
         val z = s[closing]
         if (z.ts - x.ts < 2 * 60_000 && last != s.lastIndex) return null
         var longest = 0L // con letture troppo rade la somma della corrente non vale
-        var wh = 0.0; var mah = 0.0; var ms = 0L; var maxW = 0.0; var maxT = 0
+        var mah = 0.0; var maxW = 0.0
         val pts = ArrayList<Pair<Long, Double>>(last - a + 1)
         for (k in a..last) {
             val w = max(0.0, s[k].watts)
-            maxW = max(maxW, w); maxT = max(maxT, s[k].temp)
+            maxW = max(maxW, w)
             pts += s[k].ts to w
-            // A 100% la corrente è quasi nulla: non deve abbassare la media.
             if (k < closing && s[k].level < 100) {
                 val dt = s[k + 1].elapsed - s[k].elapsed
-                wh += w * dt / HOUR; ms += dt
                 longest = max(longest, dt)
                 mah += max(0, s[k].currentMa) * dt / HOUR
             }
@@ -384,8 +289,7 @@ object Analyzer {
         val full = (a..closing).firstOrNull { s[it].level >= 100 } ?: closing
         val added = if (x.chargeUah > 0 && s[full].chargeUah > 0) (s[full].chargeUah - x.chargeUah) / 1000.0 else 0.0
         return ChargeSession(
-            x.ts, z.ts, x.level, z.level, if (ms > 0) wh / (ms / HOUR) else 0.0, maxW, maxT,
-            x.plugged, max(0.0, added), pts, if (longest <= 4 * 60_000) mah else 0.0,
+            x.ts, z.ts, x.level, z.level, maxW, max(0.0, added), pts, if (longest <= 4 * 60_000) mah else 0.0,
         )
     }
 
@@ -406,7 +310,7 @@ object Analyzer {
             valid.size >= 2 -> Confidence.GOOD
             else -> Confidence.PRELIMINARY
         }
-        return Health(pct, full, designMah, confidence, valid.size, rejected = measures.size - valid.size.coerceAtMost(measures.size))
+        return Health(pct, full, designMah, confidence, valid.size)
     }
 
     /**
@@ -437,17 +341,6 @@ object Analyzer {
             }
         }
         return sums.map { (l, x) -> Intake(l, l + 10, x.mah / x.n, x.wh / (x.ms / HOUR), x.n) }
-    }
-
-    fun habits(s: List<Sample>): Habits {
-        var hot = 0L; var full = 0L; var deep = 0
-        intervals(s) { a, b, dt ->
-            if (a.temp >= 400) hot += dt
-            if (!a.onBattery && a.level >= 100) full += dt
-            if (a.level > 15 && b.level <= 15 && a.onBattery) deep++
-        }
-        val span = if (s.size < 2) 0 else s.last().ts - s.first().ts
-        return Habits(hot, full, deep, max(1, (span / 86_400_000.0).roundToInt()))
     }
 
     /**
@@ -499,14 +392,10 @@ object Analyzer {
         return (d.to - d.from) / 100.0 * fullMah / 1000 * volt / (d.ms / HOUR)
     }
 
-    private fun join(a: ChargeSession, b: ChargeSession): ChargeSession {
-        val ta = a.durationMs.toDouble(); val tb = b.durationMs.toDouble()
-        return a.copy(
-            end = b.end, toLevel = b.toLevel, avgW = if (ta + tb > 0) (a.avgW * ta + b.avgW * tb) / (ta + tb) else a.avgW,
-            maxW = max(a.maxW, b.maxW), maxTemp = max(a.maxTemp, b.maxTemp), addedMah = a.addedMah + b.addedMah,
-            points = a.points + b.points, currentMah = a.currentMah + b.currentMah,
-        )
-    }
+    private fun join(a: ChargeSession, b: ChargeSession) = a.copy(
+        end = b.end, toLevel = b.toLevel, maxW = max(a.maxW, b.maxW), addedMah = a.addedMah + b.addedMah,
+        points = a.points + b.points, currentMah = a.currentMah + b.currentMah,
+    )
 
     /** Tempo tra un livello e il successivo di [cuts], dal primo istante in cui ciascuno viene raggiunto. */
     private fun steps(charge: List<Sample>, cuts: List<Int>): List<ChargeStep> {
@@ -516,29 +405,6 @@ object Analyzer {
             val b = at[i] ?: return@mapNotNull null
             ChargeStep(cuts[i - 1], cuts[i], b - a).takeIf { it.ms > 0 }
         }
-    }
-
-    /**
-     * Quanto cala la batteria a schermo spento mentre un'app lavora in background, e quanto quando non lavora.
-     * Il solo tempo di attività non dice niente: conta se in quel tempo la batteria scende più in fretta.
-     */
-    fun background(s: List<Sample>, uses: List<BackgroundUse>, service: Map<String, List<LongRange>>, fullMah: Double?): List<BackgroundUse> {
-        val counter = counterUsable(s, fullMah)
-        return uses.map { u ->
-            val spans = service[u.pkg] ?: return@map u
-            var ms = 0.0; var pct = 0.0; var restMs = 0.0; var restPct = 0.0
-            intervals(s) { a, b, dt ->
-                if (!a.onBattery || a.screenOn || b.ts <= a.ts) return@intervals
-                val busy = spans.sumOf { max(0L, min(it.last, b.ts) - max(it.first, a.ts)) }.toDouble() / (b.ts - a.ts)
-                val share = busy.coerceIn(0.0, 1.0)
-                val d = drop(a, b, counter)
-                ms += dt * share; pct += d * share
-                restMs += dt * (1 - share); restPct += d * (1 - share)
-            }
-            // Senza abbastanza tempo con e senza l'app non c'è confronto possibile.
-            if (ms < COMPARE || restMs < COMPARE) return@map u
-            u.copy(offMs = ms.toLong(), pct = max(0.0, pct), rate = max(0.0, pct) / (ms / HOUR), restRate = max(0.0, restPct) / (restMs / HOUR))
-        }.sortedWith(compareByDescending<BackgroundUse> { it.weighs }.thenByDescending { if (it.weighs) it.rate!! - it.restRate!! else 0.0 }.thenByDescending { it.bytes })
     }
 
     /**
@@ -574,16 +440,15 @@ object Analyzer {
      * La risposta alla domanda "c'è un'app che consuma di nascosto?".
      * @param d la scarica in corso, o la settimana se è appena iniziata
      * @param active quanto a lungo ogni app ha lavorato a schermo spento in [d]
-     * @param official i conti di Android, se ci sono: valgono più di ogni confronto
+     * @param official i conti di Android, se confrontabili col tempo sullo schermo: valgono più di ogni confronto
      */
-    fun hidden(d: DrainStats, found: List<Suspect>, active: Map<String, Long>, official: List<BackgroundUse>?, apps: List<AppDrain>, normal: Set<String>): Hidden {
+    fun hidden(d: DrainStats, found: List<Suspect>, active: Map<String, Long>, official: List<AppEnergy>?, normal: Set<String>): Hidden {
         val rate = d.offRate.takeIf { d.offReady }
         val level = classify(rate, OFF_LIMITS)
         if (official != null) {
             // Con lei davanti un'app non può aver usato più di quanto è sceso il telefono intero: il resto è per forza background.
-            val seen = apps.associate { it.pkg to it.pct }
             val l = official.filter { it.pkg.isNotEmpty() && it.pkg !in normal }
-                .map { it to (it.pct ?: 0.0) - (it.screenPct ?: seen[it.pkg] ?: 0.0) }.filter { it.second >= 3 }.sortedByDescending { it.second }
+                .mapNotNull { x -> if (x.pct == null || x.screenPct == null) null else x to x.pct - x.screenPct }.filter { it.second >= 3 }.sortedByDescending { it.second }
             return Hidden(rate, level, l.take(3).map { (x, pct) -> Suspect(x.pkg, x.label, pct = pct, wakeMs = x.wakeMs) }, emptyList(), true)
         }
         val list = found.filter { it.pkg !in normal }
@@ -643,8 +508,8 @@ object Analyzer {
     /** Tempo a schermo acceso e spento da quando è stato staccato il cavo, anche se non aveva caricato niente. Null alla spina. */
     fun unplugged(s: List<Sample>, fullMah: Double?): DrainStats? {
         if (s.isEmpty() || !s.last().onBattery) return null
-        val i = s.indexOfLast { !it.onBattery }
-        return if (i < 0) null else drain(s.subList(i + 1, s.size), fullMah)
+        val i = (s.lastIndex downTo 1).firstOrNull { !s[it - 1].onBattery || refilled(s[it - 1], s[it]) } ?: return null
+        return drain(s.subList(i, s.size), fullMah)
     }
 
     /** L'inizio del giorno di [now], o di [back] giorni prima. */
@@ -697,19 +562,10 @@ object Analyzer {
         }
 
     /**
-     * A schermo acceso si legge almeno ogni 2 minuti: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha
-     * congelato l'app, prima di dirci che lo schermo si spegneva. Quel tempo non è schermo acceso.
+     * La lettura da inserire tra [a] e [b] quando in mezzo lo schermo si è spento senza avvisare. A schermo acceso si legge
+     * almeno ogni 2 minuti: un silenzio più lungo vuol dire che il telefono si è addormentato, o ha congelato l'app, prima di
+     * dirci che lo schermo si spegneva. Quel tempo non è schermo acceso.
      */
-    fun repair(s: List<Sample>): List<Sample> {
-        val out = ArrayList<Sample>(s.size)
-        for (b in s) {
-            out.lastOrNull()?.let { bridge(it, b) }?.let(out::add)
-            out += b
-        }
-        return out
-    }
-
-    /** La lettura da inserire tra [a] e [b] quando in mezzo lo schermo si è spento senza avvisare. */
     fun bridge(a: Sample, b: Sample): Sample? {
         if (!a.screenOn || b.gap || b.elapsed - a.elapsed <= SILENCE || b.ts - a.ts <= SILENCE) return null
         return a.copy(ts = a.ts + TICK, elapsed = a.elapsed + TICK, uptime = min(a.uptime + TICK, b.uptime), screenOn = false)
@@ -776,6 +632,19 @@ object Analyzer {
         return Place.entries.map { Situation(it, onMs[it.ordinal], on[it.ordinal], offMs[it.ordinal], off[it.ordinal]) }
     }
 
+    /**
+     * Si sa quanto ogni app è stata sullo schermo da [since]? No se Pila non c'era, o se Android ha già dimenticato le app di
+     * quei giorni: allora un'app usata tanto sembrerebbe consumare di nascosto.
+     * @param known da quando Android ricorda accensioni e app
+     */
+    fun covered(s: List<Sample>, since: Long, known: Long?): Boolean {
+        val x = slice(s, since)
+        if (x.isEmpty() || s.first().ts > since + 10 * 60_000) return false
+        var blind = 0L
+        for (i in 1 until x.size) if (x[i].gap) blind += x[i].ts - x[i - 1].ts
+        return blind <= HOUR && drain(slice(s, since, known ?: Long.MAX_VALUE), null).onMs <= 10 * 60_000
+    }
+
     /** I periodi col risparmio energetico acceso. */
     fun savers(s: List<Sample>): List<LongRange> {
         val out = ArrayList<LongRange>()
@@ -811,7 +680,8 @@ object Analyzer {
         var low = Int.MAX_VALUE
         for (i in s.lastIndex downTo 1) {
             low = min(low, s[i].level)
-            if (!s[i].onBattery || s[i - 1].onBattery || s[i - 1].level < FULL) continue
+            if (!s[i].onBattery) continue
+            if (if (s[i - 1].onBattery) !refilled(s[i - 1], s[i]) || s[i].level < FULL else s[i - 1].level < FULL) continue
             if (s.last().onBattery || low <= s[i].level - TOP_UP) return s[i]
         }
         return null

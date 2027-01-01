@@ -85,7 +85,7 @@ class StoreTest {
         val raw = Fake(now - 90 * 60_000, 80.0).run(5, 10.0, true).also { it.ts += 30 * 60_000 }.run(3, 1.0, false).run(4, 9.0, true).out
         val store = Store(ctx, Prefs(ctx)) { CellScale() }
         raw.forEach(store::add)
-        assertEquals(Analyzer.repair(raw), store.samples())
+        assertEquals(repair(raw), store.samples())
         assertEquals(store.samples(), Store(ctx, Prefs(ctx)) { CellScale() }.samples())
         assertEquals(raw.takeLast(2), store.samples(raw[raw.size - 2].ts))
     }

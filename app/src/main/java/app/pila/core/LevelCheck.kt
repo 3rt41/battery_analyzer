@@ -17,7 +17,6 @@ data class LevelCheck(
     val levelW: Double,
     val sensorW: Double,
     val recentW: Double,
-    val peakW: Double,
     val currentRatio: Double?,
     val counterRatio: Double?,
 ) {
@@ -65,17 +64,11 @@ data class LevelCheck(
             }
             val hours = (charge[last].elapsed - charge[first].elapsed) / DrainStats.HOUR
 
-            // Un punto solo è troppo rumoroso: finestre di almeno 3 punti.
-            var peak = 0.0
-            var a = 0
-            for (b in edges.indices) {
-                while (a + 1 < b && charge[edges[b]].level - charge[edges[a + 1]].level >= 3) a++
-                if (charge[edges[b]].level - charge[edges[a]].level >= 3) peak = max(peak, power(edges[a], edges[b]))
-            }
+            // Un punto solo è troppo rumoroso: almeno 3.
             val from = edges.lastOrNull { charge[last].level - charge[it].level >= 3 } ?: first
             val counter = if (charge[first].chargeUah > 0) (charge[last].chargeUah - charge[first].chargeUah) / 1000.0 else 0.0
             return LevelCheck(
-                points, power(first, last), if (hours > 0) wh / hours else 0.0, power(from, last), peak,
+                points, power(first, last), if (hours > 0) wh / hours else 0.0, power(from, last),
                 (mah / expected).takeIf { mah > 0 && longest <= 4 * 60_000 }, (counter / expected).takeIf { counter > 0 },
             )
         }

@@ -19,21 +19,16 @@ import app.pila.core.Use
 import app.pila.core.Rest
 import app.pila.core.Busy
 import app.pila.core.Analyzer
-import app.pila.core.BackgroundUse
+import app.pila.core.AppEnergy
 import app.pila.core.CapacityMeasure
-import app.pila.core.Cause
 import app.pila.core.CellScale
 import app.pila.core.Cells
-import app.pila.core.ChargeAdvisor
 import app.pila.core.Confidence
 import app.pila.core.DrainStats
-import app.pila.core.Fit
 import app.pila.core.History
 import app.pila.core.Level
 import app.pila.core.LevelCheck
-import app.pila.core.PhoneSpec
 import app.pila.core.Phones
-import app.pila.core.Protocol
 import app.pila.core.Span
 import app.pila.core.Verdict
 import app.pila.data.BatteryStatsParser
@@ -53,7 +48,6 @@ class AnalyzerTest {
         assertEquals(2 * h, d.onMs); assertEquals(10 * h, d.offMs)
         assertEquals(20.0, d.onPct, .1); assertEquals(5.0, d.offPct, .1)
         assertEquals(10.0, d.onRate!!, .1); assertEquals(0.5, d.offRate!!, .05)
-        assertEquals(0.1, d.awakeOffShare!!, .01)
     }
 
     @Test fun `senza contatore di carica usa il livello`() {
@@ -110,16 +104,15 @@ class AnalyzerTest {
         assertEquals(24.0, a[0].pct, .1); assertEquals(6.0, a[1].rate!!, .1)
     }
 
-    @Test fun `spiega un consumo anomalo a riposo`() {
+    @Test fun `riconosce un consumo anomalo a riposo`() {
         val s = Fake(t0).run(30, 7.0, true).run(480, 4.6, false, awake = .7).add(true).out
-        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), listOf(BackgroundUse("p", "Mappe", offMs = 5 * h, pct = 25.0, rate = 5.0, restRate = 0.8)), History(offDays = 3))
+        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, History(offDays = 3))
         assertEquals(Level.SEVERE, v.overall); assertEquals(Level.LOW, v.on)
-        assertEquals(listOf(Cause.AWAKE, Cause.BACKGROUND, Cause.HISTORY), v.findings.map { it.cause })
     }
 
     @Test fun `mezz'ora a schermo spento non basta per dire eccessivo`() {
         fun v(minutes: Int, rate: Double) = Fake(t0, 91.0).run(4, 40.0, true).run(minutes, rate, false).add(true).out
-            .let { Analyzer.drain(it, 4700.0) }.let { it to Analyzer.verdict(it, null, emptyList(), emptyList()) }
+            .let { Analyzer.drain(it, 4700.0) }.let { it to Analyzer.verdict(it, null) }
         v(35, 7.8).let { (d, x) -> assertEquals(7.8, d.offRate!!, .3); assertEquals(Level.UNKNOWN, x.overall); assertTrue(!Analyzer.standbyAnomaly(d)) }
         v(125, 7.8).let { (d, x) -> assertEquals(Level.SEVERE, x.off); assertEquals(Level.HIGH, x.overall); assertTrue(Analyzer.standbyAnomaly(d)) }
         v(180, 2.0).let { (_, x) -> assertEquals(Level.NORMAL, x.overall) }
@@ -138,10 +131,10 @@ class AnalyzerTest {
             }
             f.level = 100.0
             val end = f.ts
-            return Analyzer.verdict(Analyzer.drain(Analyzer.slice(f.out, end - 86_400_000L), 4700.0), null, emptyList(), emptyList(), Analyzer.history(f.out, end, 4700.0))
+            return Analyzer.verdict(Analyzer.drain(Analyzer.slice(f.out, end - 86_400_000L), 4700.0), null, Analyzer.history(f.out, end, 4700.0))
         }
-        days(1).let { assertEquals(Level.SEVERE, it.off); assertEquals(Level.HIGH, it.overall); assertEquals("Per ora è un episodio", it.findings.last().title) }
-        days(4).let { assertEquals(Level.SEVERE, it.overall); assertEquals("Si ripete da giorni", it.findings.last().title) }
+        days(1).let { assertEquals(Level.SEVERE, it.off); assertEquals(Level.HIGH, it.overall) }
+        days(4).let { assertEquals(Level.SEVERE, it.overall) }
         assertEquals(Level.NORMAL, days(0).overall)
     }
 
@@ -271,7 +264,7 @@ class AnalyzerTest {
             assertEquals(5 * h, d.offMs); assertEquals(rest, d.offRate!!, .1)
             // a schermo acceso la stessa app non toglie nulla
             assertEquals(8 * h, Analyzer.drain(s, 4700.0, Busy(on = listOf(music))).offMs)
-            return Analyzer.verdict(d, null, emptyList(), emptyList(), Analyzer.history(s, s.last().ts, 4700.0, Busy(off = listOf(music))))
+            return Analyzer.verdict(d, null, Analyzer.history(s, s.last().ts, 4700.0, Busy(off = listOf(music))))
         }
         assertEquals(Level.LOW, judged(0.8).off); assertEquals(Level.SEVERE, judged(4.5).off)
     }
@@ -280,11 +273,11 @@ class AnalyzerTest {
         val f = Fake(t0).run(10, 10.0, true)
         f.ts += 2 * h; f.add(true).run(5, 10.0, true)
         assertTrue(Analyzer.drain(f.out, null).onMs > 2 * h)
-        val fixed = Analyzer.repair(f.out)
+        val fixed = repair(f.out)
         assertTrue(Analyzer.drain(fixed, null).onMs < 20 * 60_000)
         assertTrue(Analyzer.drain(fixed, null).offMs > 2 * h - 60_000)
         val normal = Fake(t0).run(60, 10.0, true).run(60, 1.0, false).out
-        assertEquals(normal, Analyzer.repair(normal))
+        assertEquals(normal, repair(normal))
     }
 
     @Test fun `contatore gonfiato, vale la percentuale`() {
@@ -292,30 +285,29 @@ class AnalyzerTest {
         assertEquals(5.0, Analyzer.drain(s, 4700.0).offRate!!, .3)
     }
 
-    @Test fun `consumo normale non ha cause`() {
+    @Test fun `consumo normale`() {
         val s = Fake(t0).run(180, 11.0, true).run(480, 0.7, false).add(true).out
-        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null, emptyList(), emptyList())
-        assertEquals(Level.NORMAL, v.overall); assertTrue(v.findings.isEmpty())
+        val v = Analyzer.verdict(Analyzer.drain(s, 4700.0), null)
+        assertEquals(Level.NORMAL, v.overall)
     }
 
     @Test fun `segnala lo scostamento dalla media personale`() {
         val base = Analyzer.drain(Fake(t0).run(600, 6.0, true).out, 4700.0)
         val now = Analyzer.drain(Fake(t0).run(120, 12.0, true).out, 4700.0)
-        val v = Analyzer.verdict(now, base, emptyList(), emptyList())
+        val v = Analyzer.verdict(now, base)
         assertEquals(Level.HIGH, v.on); assertEquals(Level.NORMAL, v.overall)
-        assertEquals(listOf(Cause.BASELINE, Cause.HISTORY), v.findings.map { it.cause })
     }
 
     @Test fun `pochi dati, nessun giudizio`() {
-        val v = Analyzer.verdict(Analyzer.drain(Fake(t0).run(4, 40.0, true).out, 4700.0), null, emptyList(), emptyList())
+        val v = Analyzer.verdict(Analyzer.drain(Fake(t0).run(4, 40.0, true).out, 4700.0), null)
         assertEquals(Level.UNKNOWN, v.overall)
-        assertEquals(Level.UNKNOWN, Analyzer.verdict(Analyzer.drain(emptyList(), null), null, emptyList(), emptyList()).overall)
+        assertEquals(Level.UNKNOWN, Analyzer.verdict(Analyzer.drain(emptyList(), null), null).overall)
     }
 
     @Test fun `ricarica, watt e capacita`() {
         val f = Fake(t0, 20.0).run(5, 5.0, true).run(60, 60.0, false, plugged = 1, watts = { 18.0 }).run(5, 5.0, true)
         val c = Analyzer.sessions(f.out).single()
-        assertEquals(18.0, c.avgW, .1); assertEquals(h, c.durationMs)
+        assertEquals(18.0, c.maxW, .1); assertEquals(h, c.durationMs)
         assertEquals(4700.0, c.addedMah / c.gained * 100, 90.0)
     }
 
@@ -335,8 +327,8 @@ class AnalyzerTest {
         h(m(4200.0), m(4300.0, 4100.0)).let { assertEquals(88, it.percent); assertEquals(Confidence.GOOD, it.confidence) }
         h(m(4200.0, 0.0)).let { assertEquals(88, it.percent) }
         // contatore e corrente in disaccordo, o valore impossibile: nessun numero
-        h(m(2976.0, 4200.0)).let { assertNull(it.percent); assertEquals(1, it.rejected) }
-        assertNull(h(m(5900.0)).percent); assertNull(h().percent); assertEquals(0, h().rejected)
+        h(m(2976.0, 4200.0)).let { assertNull(it.percent); assertEquals(0, it.measures) }
+        assertNull(h(m(5900.0)).percent); assertNull(h().percent)
         assertEquals(93, Analyzer.health(emptyList(), 4800.0, 93).percent)
         assertNull(Analyzer.health(listOf(m(4200.0)), null, null).percent)
     }
@@ -378,7 +370,7 @@ class AnalyzerTest {
     @Test fun `corrente assurda, valgono i watt del livello`() {
         val c = check(fast(.1))!!
         assertEquals(1, Cells.factor(c.currentRatio, 1)); assertEquals(2, Cells.factor(c.currentRatio, 2))
-        assertEquals(false, c.sensorOk); assertEquals(33.5, c.recentW, 2.0); assertEquals(33.5, c.peakW, 2.0)
+        assertEquals(false, c.sensorOk); assertEquals(33.5, c.recentW, 2.0)
         assertEquals(false, check(fast(1.0).map { it.copy(currentMa = 0) })!!.sensorOk)
     }
 
@@ -451,16 +443,6 @@ class AnalyzerTest {
         assertEquals(listOf(45 to 50, 50 to 80, 80 to 100), c.steps.map { it.from to it.to })
         assertEquals(60.0, c.total.ms / 60_000.0, 2.0)
         assertTrue(Analyzer.charges(emptyList(), null).isEmpty())
-    }
-
-    @Test fun `in background conta il ritmo, non il tempo`() {
-        // due ore a 4%/h con Mappe attiva, sei a 0,6; Musica sempre attiva non permette confronti
-        val s = Fake(t0).run(120, 4.0, false).run(360, 0.6, false).add(true).out
-        val spans = mapOf("mappe" to listOf(t0..t0 + 2 * h), "musica" to listOf(t0..t0 + 8 * h), "quieta" to listOf(t0 + 3 * h..t0 + 7 * h))
-        val b = Analyzer.background(s, listOf("musica", "quieta", "mappe").map { BackgroundUse(it, it) }, spans, 4700.0)
-        assertEquals("mappe", b[0].pkg); assertTrue(b[0].weighs)
-        assertEquals(4.0, b[0].rate!!, .1); assertEquals(0.6, b[0].restRate!!, .1); assertEquals(8.0, b[0].pct!!, .2)
-        assertNull(b.first { it.pkg == "musica" }.rate); assertTrue(!b.first { it.pkg == "quieta" }.weighs)
     }
 
     @Test fun `ore di schermo spezzate a mezzanotte`() {
@@ -633,18 +615,18 @@ class AnalyzerTest {
 
         val d = Analyzer.drain(Fake(day, 100.0).run(300, 5.0, false).add(false).out, null)
         val found = listOf(Suspect("x", "X", 5 * h), Suspect("y", "Y", 5 * h))
-        val v = Analyzer.hidden(d, found, mapOf("x" to 5 * h, "y" to h / 2), null, emptyList(), emptySet())
+        val v = Analyzer.hidden(d, found, mapOf("x" to 5 * h, "y" to h / 2), null, emptySet())
         assertEquals(listOf("x"), v.maybe.map { it.pkg }); assertTrue(v.guilty.isEmpty())
-        assertTrue(Analyzer.hidden(d, found, mapOf("x" to 5 * h), null, emptyList(), setOf("x")).maybe.isEmpty())
-        val o = listOf(BackgroundUse("a", "A", mah = 300.0, pct = 9.0), BackgroundUse("b", "B", mah = 200.0, pct = 6.0), BackgroundUse("", "Kernel", mah = 200.0, pct = 6.0))
-        assertEquals(listOf("b"), Analyzer.hidden(d, found, emptyMap(), o, listOf(AppDrain("a", "A", h, 9.0)), emptySet()).guilty.map { it.pkg })
+        assertTrue(Analyzer.hidden(d, found, mapOf("x" to 5 * h), null, setOf("x")).maybe.isEmpty())
+        val o = listOf(AppEnergy("a", "A", 300.0, pct = 9.0, screenPct = 9.0), AppEnergy("b", "B", 200.0, pct = 6.0, screenPct = .2), AppEnergy("?", "Ignota", 400.0, pct = 12.0), AppEnergy("", "Kernel", 200.0, pct = 6.0, screenPct = .0))
+        assertEquals(listOf("b"), Analyzer.hidden(d, found, emptyMap(), o, emptySet()).guilty.map { it.pkg })
         // Usate davvero, anche se pesanti: non è consumo nascosto. Una che supera quello che è sceso con lei davanti invece sì.
         val used = listOf(
-            BackgroundUse("w", "WhatsApp", mah = 282.0, pct = 6.5, wakeMs = 40 * 60_000, screenMs = 44 * 60_000, screenPct = 9.0),
-            BackgroundUse("i", "Banca", mah = 185.0, pct = 4.2, screenMs = 8 * 60_000, screenPct = 3.5),
-            BackgroundUse("z", "Zitta", mah = 250.0, pct = 5.8, screenMs = 2 * 60_000, screenPct = .8),
+            AppEnergy("w", "WhatsApp", mah = 282.0, pct = 6.5, wakeMs = 40 * 60_000, screenMs = 44 * 60_000, screenPct = 9.0),
+            AppEnergy("i", "Banca", mah = 185.0, pct = 4.2, screenMs = 8 * 60_000, screenPct = 3.5),
+            AppEnergy("z", "Zitta", mah = 250.0, pct = 5.8, screenMs = 2 * 60_000, screenPct = .8),
         )
-        assertEquals(listOf("z" to 5.0), Analyzer.hidden(d, found, emptyMap(), used, emptyList(), emptySet()).guilty.map { it.pkg to it.pct!! })
+        assertEquals(listOf("z" to 5.0), Analyzer.hidden(d, found, emptyMap(), used, emptySet()).guilty.map { it.pkg to it.pct!! })
     }
 
     @Test fun `le fasce di rete`() {
@@ -785,25 +767,6 @@ class AnalyzerTest {
         assertEquals(setOf(10123, 1000), r.keys)
     }
 
-    @Test fun `riconosce i modelli senza confondere quelli simili`() {
-        fun w(brand: String, vararg n: String) = Phones.find(brand, n.toList())?.maxW
-        assertEquals(45, w("samsung", "SM-S928B")); assertEquals(25, w("samsung", "SM-S921B/DS"))
-        assertEquals(30, w("google", "Pixel 10 Pro")); assertEquals(45, w("google", "Pixel 10 Pro XL"))
-        assertEquals(90, w("Xiaomi", "24129PN74G", "Xiaomi 15")); assertEquals(120, w("Redmi", "x", "Redmi Note 13 Pro+ 5G"))
-        assertEquals(45, w("Redmi", "x", "Redmi Note 14 5G")); assertEquals(125, w("motorola", "motorola edge 50 pro"))
-        assertEquals(50, w("Nothing", "A059P")); assertNull(w("google", "Pixel 99")); assertNull(w("samsung", "SM-X"))
-    }
-
-    @Test fun `giudica la velocita di ricarica`() {
-        val p = PhoneSpec("Prova", 45, Protocol.PPS)
-        fun fit(peak: Double, from: Int = 20, temp: Int = 320, plug: Int = 1, offered: Double? = null) =
-            ChargeAdvisor.judge(p, peak, from, temp, plug, offered, true).fit
-        assertEquals(Fit.FULL, fit(33.0)); assertEquals(Fit.BELOW, fit(14.0)); assertEquals(Fit.CANT_TELL, fit(14.0, from = 70))
-        assertEquals(Fit.CANT_TELL, fit(14.0, temp = 410)); assertEquals(Fit.WIRELESS, fit(12.0, plug = 4)); assertEquals(Fit.CHARGER_OK, fit(20.0, offered = 45.0))
-        assertEquals("USB-C PD con PPS da 45 W", ChargeAdvisor.advice(p).charger)
-        assertEquals("USB-C PD con PPS da 30 W", ChargeAdvisor.advice(p.copy(maxW = 27)).charger)
-    }
-
     @Test fun `la curva non fa gradini e resta sulla lettura`() {
         val f = Fake(0, 48.3).run(90, 10.0, true).run(300, 1.0, false).run(60, 16.0, true)
         val c = Smooth(f.out)
@@ -833,9 +796,10 @@ class AnalyzerTest {
 
     @Test fun `riconosce OPPO Find X5`() {
         val x = Phones.find("OPPO", listOf("CPH2307"))!!
-        assertEquals("OPPO Find X5", x.name); assertEquals(80, x.maxW); assertEquals(4800, x.designMah); assertTrue(x.maybeDualCell)
+        assertEquals("OPPO Find X5", x.name); assertEquals(4800, x.designMah); assertTrue(x.series)
         assertEquals("OPPO Find X5 Pro", Phones.find("OPPO", listOf("CPH2305"))!!.name)
         assertEquals(x, Phones.find("OPPO", listOf("?", "OPPO Find X5 5G"))); assertEquals(x, Phones.find("OPPO", listOf("Find X5")))
-        assertEquals("SUPERVOOC da 80 W", ChargeAdvisor.advice(x).charger)
+        assertEquals("OPPO Find X5 Lite", Phones.find("OPPO", listOf("?", "Find X5 Lite"))!!.name)
+        assertNull(Phones.find("OPPO", listOf("CPH9999", "Find X55")))
     }
 }

@@ -70,9 +70,8 @@ class ScreenshotTest {
             AppDrain("a", "Instagram", 78 * 60_000, 15.2), AppDrain("b", "Chrome", 65 * 60_000, 9.4), AppDrain("c", "Google Maps", 24 * 60_000, 7.1),
             AppDrain("d", "WhatsApp", 38 * 60_000, 4.2), AppDrain("e", "Spotify", 9 * 60_000, 1.1),
         )
-        val bg = listOf(BackgroundUse("s", "Spotify", 210_000_000, offMs = 6 * h, pct = 22.8, rate = 3.8, restRate = 1.1), BackgroundUse("m", "Google Maps", 12_000_000, offMs = h, pct = 2.9, rate = 2.9, restRate = 1.9))
-            .let { if (charging) it.mapIndexed { i, b -> b.copy(mah = 412.0 / (i + 1), pct = 8.8 / (i + 1), wakeMs = 3 * h / (i * 3 + 1)) } else it }
-        val report = DrainReport(d, Analyzer.verdict(d, null, apps, bg), apps, bg)
+        val energy = if (charging) listOf(AppEnergy("s", "Spotify", 412.0, 3 * h, 8.8, 40 * 60_000, 2.0), AppEnergy("m", "Google Maps", 206.0, 45 * 60_000, 4.4, 24 * 60_000, 7.1)) else null
+        val report = DrainReport(d, Analyzer.verdict(d, null), apps, energy)
         val rests = listOf(Rest(now - 19 * h, now - 14 * h, 4 * h + 12 * 60_000, 31 * 60_000, 2.6))
         val days = Analyzer.screenByDay(emptyList(), now, 7).mapIndexed { i, x -> x.copy(ms = (longArrayOf(212, 185, 301, 240, 158, 275, 200)[i]) * 60_000) }
             .map { x ->
@@ -82,10 +81,10 @@ class ScreenshotTest {
             }
         val trend = listOf(4710.0, 4702.0, 4690.0, 4699.0).mapIndexed { i, m -> now - (20 - i * 5) * 24 * h to m }
         return UiState(
-            now, all.last(), if (charging) 24 * 60_000 else null, null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
+            now, all.last(), if (charging) 24 * 60_000 else null, Access(true, true, charging), Period.SINCE_CHARGE, report, report,
             d.mixedRate, d.onRate, d.offRate, all, Analyzer.stretches(all, rests, 4700.0), rests, Analyzer.sessions(all).asReversed(), null, days,
-            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), BatteryFacts(5000.0, if (bad) 5 else 312, null, 2, if (bad) null else PhoneSpec("Galaxy S24 Ultra", 45, Protocol.PPS)),
-            Habits(2 * h, 9 * h, 4, 21), Analyzer.charges(all, 4700.0), 
+            Analyzer.health(if (bad) listOf(CapacityMeasure(0, 50, 1488.0, 2100.0)) else trend.map { CapacityMeasure(it.first, 50, it.second / 2, it.second / 2) }, 5000.0, null), BatteryFacts(5000.0, null),
+            span = 21, charges = Analyzer.charges(all, 4700.0),
         ).copy(unplugged = d, half = (now - 12 * h).let { f -> Curve(f, 0, Analyzer.slice(all, f), Analyzer.stretches(Analyzer.slice(all, f), emptyList(), 4700.0), emptyList()) }, names = mapOf("a" to "Instagram", "b" to "Chrome", "c" to "Google Maps", "d" to "WhatsApp"), situations = listOf(
             Situation(Place.ALL, 60 * h, 780.0, 300 * h, 420.0), Situation(Place.WIFI, 40 * h, 440.0, 220 * h, 198.0), Situation(Place.MOBILE, 20 * h, 340.0, 80 * h, 222.0),
             Situation(Place.OFFLINE, 0, 0.0, 0, 0.0), Situation(Place.GOOD, 14 * h, 210.0, 60 * h, 108.0), Situation(Place.WEAK, 23 * h / 4, 125.0, 16 * h, 100.0), Situation(Place.NONE, h / 4, 5.0, 4 * h, 14.0),
@@ -238,9 +237,8 @@ class ScreenshotTest {
     @Test fun consumiNormale() {
         val s = state(true, false)
         val r = s.selected!!
-        val judged = r.stats.copy(offMs = r.stats.offMs / 2, offPct = r.stats.offPct * .2, awakeOffMs = r.stats.awakeOffMs / 8)
-        val bg = r.background.filter { it.pkg != "s" }
-        shot("2-consumi-normale", s.copy(normal = listOf(NormalApp("s", "Spotify")), selected = r.copy(verdict = Analyzer.verdict(judged, null, r.apps, bg), judged = judged, spared = emptyList<String>() to listOf("Spotify"))), Tab.DRAIN)
+        val judged = r.stats.copy(offMs = r.stats.offMs / 2, offPct = r.stats.offPct * .2)
+        shot("2-consumi-normale", s.copy(normal = listOf(NormalApp("s", "Spotify")), selected = r.copy(verdict = Analyzer.verdict(judged, null), judged = judged, spared = emptyList<String>() to listOf("Spotify"))), Tab.DRAIN)
     }
     @Test fun oraChiaro() = shot("1-ora-chiaro", state(false, false), Tab.NOW, dark = false)
     @Test fun oraCarica() = shot("1-ora-carica", state(true, true), Tab.NOW)
@@ -277,9 +275,9 @@ class ScreenshotTest {
     /** Con i conti di Android resta un elenco solo, e il sistema sta in una riga. */
     @Test fun `un elenco solo di app`() {
         val s = state(false, false)
-        fun u(pkg: String, name: String, mah: Double, min: Int) = BackgroundUse(pkg, name, mah = mah, pct = mah / 43.05, screenMs = min * 60_000L, screenPct = 9.0)
+        fun u(pkg: String, name: String, mah: Double, min: Int) = AppEnergy(pkg, name, mah, pct = mah / 43.05, screenMs = min * 60_000L, screenPct = 9.0)
         val l = listOf(u("w", "WhatsApp", 282.0, 44), u("", "Sistema Android", 200.0, 0), u("i", "Intesa Sanpaolo", 185.0, 8), u("", "Kernel di Android", 159.0, 0), u("t", "TikTok", 111.0, 32), u("c", "Claude", 93.0, 34), u("m", "MacroDroid", 40.0, 8), u("f", "Mi Fitness", 18.0, 0))
-        shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(background = l)), Tab.DRAIN)
+        shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(energy = l)), Tab.DRAIN)
         for (t in listOf("Mentre usi le app", "Conti di Android", "Avanzate", "Kernel di Android")) rule.onNodeWithText(t).assertDoesNotExist()
         rule.onNodeWithText("8,3%").assertExists() // sistema e kernel insieme
         rule.onNodeWithText("Solo in background").assertExists()
@@ -299,7 +297,7 @@ class ScreenshotTest {
         rule.onNodeWithText("Le tue ricariche").assertDoesNotExist()
     }
     @Test fun ricaricaStimata() = shot("3-ricarica-stimata", state(false, true).let { s ->
-        s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, peakW = 64.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
+        s.copy(live = s.live!!.copy(currentMa = 900), check = s.check!!.copy(currentRatio = .1, sensorW = 3.6, recentW = 58.0, levelW = 55.0), facts = s.facts!!.copy(phone = Phones.find("OPPO", listOf("CPH2307"))))
     }, Tab.CHARGE)
     @Test fun ricaricaInAuto() = shot("3-ricarica-auto", state(false, true).copy(msToFull = null, stalled = true, car = true), Tab.CHARGE)
     @Test fun oraInAuto() = shot("1-ora-auto", state(false, true).copy(msToFull = null, stalled = true, car = true), Tab.NOW)
@@ -330,14 +328,14 @@ class ScreenshotTest {
     private fun first(): UiState {
         val s = Fake(now, 15.0).add(true, w = 0.0).out
         val d = Analyzer.drain(s, null)
-        val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
+        val r = DrainReport(d, Analyzer.verdict(d, null), emptyList())
         return UiState(now, s.last(), access = Access(false, false, false), current = r, selected = r, timeline = s, health = Analyzer.health(emptyList(), 5000.0, null))
     }
     /** Appena staccato dal caricatore: ritmo alto, ma troppo presto per giudicare. */
     @Test fun consumiPresto() {
         val all = Fake(now - 39 * 60_000, 91.0).run(4, 40.0, true).run(35, 7.8, false).add(true).out
         val d = Analyzer.drain(all, 4700.0)
-        val r = DrainReport(d, Analyzer.verdict(d, null, emptyList(), emptyList()), emptyList(), emptyList())
+        val r = DrainReport(d, Analyzer.verdict(d, null), emptyList())
         shot("2-consumi-presto", first().copy(live = all.last(), access = Access(true, true, false), current = r, selected = r, timeline = all), Tab.DRAIN)
     }
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)

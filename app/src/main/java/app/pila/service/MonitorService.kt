@@ -27,7 +27,6 @@ import app.pila.R
 import app.pila.core.Analyzer
 import app.pila.core.Busy
 import app.pila.core.CapacityMeasure
-import app.pila.core.CellScale
 import app.pila.core.Cells
 import app.pila.core.DozeMark
 import app.pila.core.DrainStats
@@ -49,9 +48,6 @@ class MonitorService : Service() {
     private lateinit var thread: HandlerThread
     private lateinit var handler: Handler
     private var last: Sample? = null
-    private var fullMah: Double? = null
-    private var fullAt = 0L
-    private var fullScale: CellScale? = null
     /** Watt dedotti dal livello, quando la corrente dichiarata non è credibile. */
     private var levelW: Double? = null
     private var limitNotified = false
@@ -190,7 +186,7 @@ class MonitorService : Service() {
     /** Confronta le letture del telefono con la salita del livello: decide se raddoppiarle, e se fidarsene. */
     private fun checkCharge() {
         val design = app.battery.designMah() ?: return
-        fun check() = LevelCheck.of(LevelCheck.lastCharge(app.store.samples(System.currentTimeMillis() - 86_400_000L)), full() ?: design)
+        fun check() = LevelCheck.of(LevelCheck.lastCharge(app.store.samples(System.currentTimeMillis() - 86_400_000L)), app.full() ?: design)
         val c = check()?.takeIf { it.ready } ?: return
         val k = app.battery.scale()
         app.prefs.currentFactor = Cells.factor(c.currentRatio?.div(k.current), k.current)
@@ -214,17 +210,6 @@ class MonitorService : Service() {
         app.settle()
     }
 
-    private fun full(): Double? {
-        val now = System.currentTimeMillis()
-        val k = app.battery.scale()
-        if (now - fullAt > 6 * 3_600_000L || k != fullScale) {
-            fullScale = k
-            fullMah = app.health().run { fullMah ?: designMah }
-            fullAt = now
-        }
-        return fullMah
-    }
-
     private fun updateStatus(s: Sample) {
         if (!s.screenOn) return // nessuno la vede, si aggiorna alla riaccensione
         // A batteria si rifà solo quando scatta la percentuale.
@@ -235,11 +220,11 @@ class MonitorService : Service() {
             val left = if (app.stalled(s)) "non sale" + (if (app.battery.inCar()) ", Android Auto usa quasi tutto" else "")
                 else app.msToFull(s)?.let { "piena tra ${Fmt.duration(it)}" }
             if (s.level >= 100) "100%" to "Carica completa"
-            else "${LiveLevel.of(app.store.samples(s.ts - 3 * 3_600_000L), full())?.let { Fmt.dec2(it.percent) } ?: s.level}%, in carica a ${Fmt.watts(w)} W" to
+            else "${LiveLevel.of(app.store.samples(s.ts - 3 * 3_600_000L), app.full())?.let { Fmt.dec2(it.percent) } ?: s.level}%, in carica a ${Fmt.watts(w)} W" to
                 listOfNotNull(Fmt.chargeSpeed(w), left, "${Fmt.dec(s.temp / 10.0)} °C").joinToString(" · ")
         } else {
             val all = app.store.samples(s.ts - 5 * 86_400_000L)
-            val d = Analyzer.lastDischarge(all)?.let { Analyzer.drain(Analyzer.slice(all, it.first, it.last), full()) }
+            val d = Analyzer.lastDischarge(all)?.let { Analyzer.drain(Analyzer.slice(all, it.first, it.last), app.full()) }
             val left = Analyzer.hoursLeft(s.level, d?.mixedRate)?.let { ", dura ancora circa ${Fmt.roughly(it)}" } ?: ""
             "${s.level}%$left" to listOfNotNull(
                 d?.let { "Schermo acceso ${Fmt.duration(it.onMs)}" },
@@ -277,16 +262,16 @@ class MonitorService : Service() {
         val recent = app.store.samples(now.ts - 16 * 3_600_000L)
         val from = recent.subList(0, recent.lastIndex).indexOfLast { it.screenOn || !it.onBattery } + 1
         val pause = recent.subList(from, recent.size)
-        if (!Analyzer.standbyAnomaly(Analyzer.drain(pause, full()))) return
+        if (!Analyzer.standbyAnomaly(Analyzer.drain(pause, app.full()))) return
         // Chi ascolta musica a schermo spento consuma, ed è giusto così: quel tempo non conta.
         val normal = app.prefs.normal
         val week = now.ts - History.DAYS * History.DAY
         val skip = if (normal.isEmpty() || !app.usage.granted()) Busy() else app.usage.timeline(week, now.ts).run {
-            Analyzer.lenient(pause, full(), busy(normal, Analyzer.alwaysOn(app.store.samples(week), service.filterKeys { it in normal })))
+            Analyzer.lenient(pause, app.full(), busy(normal, Analyzer.alwaysOn(app.store.samples(week), service.filterKeys { it in normal })))
         }
-        val d = Analyzer.drain(pause, full(), skip)
+        val d = Analyzer.drain(pause, app.full(), skip)
         // Una pausa storta capita: si disturba solo se succede da giorni.
-        if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, full(), skip).offDays >= History.REPEATED) {
+        if (Analyzer.standbyAnomaly(d) && Analyzer.history(app.store.samples(), now.ts, app.full(), skip).offDays >= History.REPEATED) {
             app.prefs.lastDrainAlert = now.ts
             alert(4, "Consumo anomalo a schermo spento", "${Fmt.dec(d.offPct)}% in ${Fmt.duration(d.offMs)}. Apri Pila per vedere la causa.")
         }

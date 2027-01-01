@@ -23,11 +23,6 @@ class Prefs(context: Context) {
         get() = p.getInt("designMah", 0)
         set(v) = p.edit { putInt("designMah", v) }
 
-    /** Potenza massima di ricarica inserita a mano, 0 = dalla tabella dei modelli. */
-    var maxChargeW: Int
-        get() = p.getInt("maxChargeW", 0)
-        set(v) = p.edit { putInt("maxChargeW", v) }
-
     /** Com'è fatta la batteria, scelto dall'utente o automatico. */
     var cells: CellLayout
         get() = CellLayout.entries.firstOrNull { it.name == p.getString("cells", null) } ?: CellLayout.AUTO
@@ -71,6 +66,23 @@ class Prefs(context: Context) {
             day to x.drop(1).mapNotNull { a -> a.substringAfter('=').toLongOrNull()?.let { a.substringBefore('=') to it } }
         }.toMap()
         set(v) = p.edit { putString("appDays", v.entries.joinToString("\n") { (d, l) -> "$d " + l.joinToString(" ") { "${it.first}=${it.second}" } }) }
+
+    /** Con lo storico si cancella anche ciò che se ne è ricavato. Le impostazioni restano. */
+    fun forget() = p.edit { remove("idle"); remove("appDays"); remove("lastDrainAlert") }
+
+    /**
+     * Il backup di Android può portare qui i dati di un altro telefono: la sua batteria non è questa.
+     * @return vero se sono di un altro
+     */
+    fun foreign(model: String): Boolean {
+        val before = p.getString("model", null)
+        if (before == model) return false
+        p.edit {
+            putString("model", model)
+            if (before != null) { remove("cells"); remove("currentFactor"); remove("counterFactor"); remove("designMah"); remove("microAmps") }
+        }
+        return before != null
+    }
 
     var lastDrainAlert: Long
         get() = p.getLong("lastDrainAlert", 0)

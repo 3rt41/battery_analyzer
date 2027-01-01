@@ -21,7 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.CheckCircle
-import app.pila.core.BackgroundUse
+import app.pila.core.AppEnergy
 import app.pila.core.Hidden
 import app.pila.core.Suspect
 import androidx.compose.material3.Text
@@ -78,7 +78,6 @@ class Actions(
     val allowBackground: () -> Unit = {},
     val openApp: (String) -> Unit = {},
     val select: (Period) -> Unit = {},
-    val openSettings: () -> Unit = {},
     /** L'app può consumare senza che sia un problema, oppure non più. */
     val normal: (String, Boolean) -> Unit = { _, _ -> },
     /** Cosa è successo in un tratto della curva. */
@@ -124,10 +123,10 @@ fun NowScreen(s: UiState, a: Actions) {
     }
     // Sulla prima schermata solo se ci sono le prove.
     s.hidden?.guilty?.firstOrNull()?.let { x ->
-        Panel(onClick = { a.openApp(x.pkg) }) { IconLine(Icons.Rounded.BatteryAlert, Pila.colors.off, "${x.label} consuma a schermo spento", if (x.pct != null) "${Fmt.dec(x.pct)}% di batteria dall'ultima ricarica" else "${Fmt.dec(x.rate!!)}% all'ora quando è attiva, ${Fmt.dec(x.restRate!!)}% da chiusa") }
+        Panel(onClick = { a.openApp(x.pkg) }) { IconLine(Icons.Rounded.BatteryAlert, Pila.colors.off, "${x.label} consuma a schermo spento", if (x.pct != null) "${Fmt.dec(x.pct)}% di batteria in background dall'ultima carica completa" else "${Fmt.dec(x.rate!!)}% all'ora quando è attiva, ${Fmt.dec(x.restRate!!)}% da chiusa") }
     }
     if (s.timeline.size > 1) Panel {
-        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.now - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
+        val ranges = listOfNotNull(s.sinceFull?.let { "Ultima ricarica" to it }, s.half?.let { "12 ore" to it }, "24 ore" to Curve(s.asOf - 24 * HOUR, 0, s.timeline, s.stretches, s.rests))
         var pick by rememberSaveable { mutableStateOf<String?>(null) }
         val (name, f) = ranges.firstOrNull { it.first == pick } ?: if (s.sinceFull != null) ranges.first() else ranges.last()
         // Con uno storico più corto dell'intervallo il titolo dice da quando si parte davvero.
@@ -137,7 +136,7 @@ fun NowScreen(s: UiState, a: Actions) {
             ranges.forEach { (l, _) -> Pill(l, l == name, { pick = l }) }
         }
         // Cambiando intervallo il tratto scelto non vale più.
-        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.now, explain = a.explain) }
+        key(name) { DayChart(f.samples, f.stretches, f.rests, f.from, s.asOf, explain = a.explain) }
     }
 }
 
@@ -249,7 +248,7 @@ fun DrainScreen(s: UiState, a: Actions) {
     // Se c'è un'app da guardare si dice subito; se va tutto bene basta saperlo in fondo, dopo le app.
     val alert = s.hidden?.let { it.guilty.isNotEmpty() || it.level >= Level.HIGH } == true
     if (alert) HiddenDrain(s.hidden!!, a)
-    Situations(s.situations, s.habits?.days ?: 1)
+    Situations(s.situations, s.span)
     if (s.days.any { it.ms > 0 }) Panel {
         Title("Ore di schermo")
         s.unplugged?.takeIf { it.onMs + it.offMs >= 60_000 }?.let { u ->
@@ -263,7 +262,7 @@ fun DrainScreen(s: UiState, a: Actions) {
     }
     Panel {
         // Un elenco alla volta, e dice cosa misura: i conti di Android quando ci sono, altrimenti il telefono intero mentre usi l'app.
-        val official = r.background.firstOrNull()?.mah != null
+        val official = r.energy != null
         Title(
             if (official) "Consumo delle app" else "Mentre usi le app",
             if (!s.access.usage) null else if (official) "Batteria usata da ognuna dall'ultima carica completa, anche in background. Display escluso"
@@ -276,7 +275,7 @@ fun DrainScreen(s: UiState, a: Actions) {
                     Text("Attiva", style = Pila.strong)
                 }
             }
-            official -> AppsByUse(r.background, a)
+            r.energy != null -> AppsByUse(r.energy, a)
             else -> {
                 // Tra le app che hanno pesato di più, prima quelle che consumano più in fretta.
                 val rated = r.apps.filter { it.rate != null }.take(8).sortedByDescending { it.rate }
@@ -362,16 +361,16 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
 
 /** Un elenco solo: quanto ha usato ogni app, aperta o no. Il sistema sta in una riga, perché non è un'app che si possa chiudere. */
 @Composable
-private fun AppsByUse(list: List<BackgroundUse>, a: Actions) {
+private fun AppsByUse(list: List<AppEnergy>, a: Actions) {
     val c = Pila.colors
     val (apps, system) = list.partition { it.pkg.isNotEmpty() }
     val shown = apps.take(8)
-    val rest = system.sumOf { it.mah!! }
-    val top = max(rest, shown.maxOfOrNull { it.mah!! } ?: 0.0).coerceAtLeast(1.0)
+    val rest = system.sumOf { it.mah }
+    val top = max(rest, shown.maxOfOrNull { it.mah } ?: 0.0).coerceAtLeast(1.0)
     fun value(pct: Double?, mah: Double) = if (pct != null) "${Fmt.dec(pct)}%" else "${Fmt.int(mah)} mAh"
     shown.forEach { b ->
         val note = b.screenMs?.let { if (it < 60_000) "Solo in background" else "${Fmt.duration(it)} sullo schermo" }
-        AppRow(b.pkg, b.label, value(b.pct, b.mah!!), (b.mah / top).toFloat(), c.on, note, a)
+        AppRow(b.pkg, b.label, value(b.pct, b.mah), (b.mah / top).toFloat(), c.on, note, a)
     }
     if (rest > 0) AppRow("", "Sistema Android", value(system.sumOf { it.pct ?: 0.0 }.takeIf { system.all { x -> x.pct != null } }, rest), (rest / top).toFloat(), c.muted, "Lavora per tutte le app", a)
 }

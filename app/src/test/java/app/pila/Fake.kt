@@ -1,5 +1,6 @@
 package app.pila
 
+import app.pila.core.Analyzer
 import app.pila.core.Sample
 
 /** Costruisce serie di letture plausibili per una batteria da [full] mAh. */
@@ -28,3 +29,6 @@ class Fake(var ts: Long, var level: Double = 100.0, val full: Double = 4700.0) {
         return this
     }
 }
+
+/** Le letture con i silenzi riparati, come le tiene in memoria l'archivio. */
+fun repair(s: List<Sample>): List<Sample> = s.fold(ArrayList()) { out, b -> out.lastOrNull()?.let { Analyzer.bridge(it, b) }?.let(out::add); out += b; out }
