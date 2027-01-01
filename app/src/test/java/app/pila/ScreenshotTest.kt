@@ -36,7 +36,7 @@ class ScreenshotTest {
     private fun shot(name: String, s: UiState, tab: Tab, dark: Boolean = true, settings: Boolean = false) {
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, { "" }, { "" }, {}) } }
+            PilaTheme(dark) { Shell(s, tab, settings, {}, {}, Actions()) { SettingsScreen(s, Prefs(RuntimeEnvironment.getApplication()), Actions(), {}, { "dati\nscariche" }, {}) } }
         }
         save(name)
     }
@@ -138,11 +138,7 @@ class ScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { PilaTheme(true) { Panel { Title("Dal 100%, lun 28 dic, 23:59"); DayChart(s.timeline, s.stretches.map { if (it.start == x.start) x else it }, s.rests, now - 24 * h, now, x.start) { story } } } }
         save("1-ora-successo")
-        rule.mainClock.autoAdvance = true
-        rule.onNodeWithText("Copia il registro").performClick()
-        val clip = rule.activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip
-        org.junit.Assert.assertEquals("registro", clip?.getItemAt(0)?.text.toString())
-        rule.onNodeWithText("Copiato").assertExists()
+        rule.onNodeWithText("Copia", substring = true).assertDoesNotExist() // si copia da un punto solo, nelle impostazioni
     }
 
     @Test fun `toccare la curva sceglie il periodo`() {
@@ -311,6 +307,22 @@ class ScreenshotTest {
     @Test fun oraInAuto() = shot("1-ora-auto", state(false, true).copy(msToFull = null, stalled = true, car = true), Tab.NOW)
     @Test fun ricaricaInizio() = shot("3-ricarica-inizio", state(false, true).let { it.copy(check = it.check!!.copy(points = 3)) }, Tab.CHARGE)
     @Test fun impostazioni() = shot("5-impostazioni", state(false, false).copy(normal = listOf(NormalApp("s", "Spotify"))), Tab.NOW, settings = true)
+    @Test fun `un solo pulsante copia tutto`() {
+        shot("5-impostazioni-copia", state(false, false).let { it.copy(access = it.access.copy(precise = true)) }, Tab.NOW, settings = true)
+        rule.onAllNodesWithText("Copia", substring = true).filter(hasClickAction()).assertCountEquals(1)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithText("Copia tutto").performScrollTo().performClick()
+        rule.onNodeWithText("Copiato").assertExists()
+        val clip = rule.activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        org.junit.Assert.assertEquals("dati\nscariche", clip?.getItemAt(0)?.text.toString())
+    }
+    @Test fun iconaHome() {
+        for ((l, on) in listOf(100 to false, 74 to false, 42 to true, 12 to false, 5 to false, 100 to true)) {
+            val b = app.pila.service.IconWidget.draw(RuntimeEnvironment.getApplication(), l, on)
+            File("build/screens").mkdirs()
+            File("build/screens", "6-icona-$l${if (on) "-carica" else ""}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
     @Test fun impostazioniPrimaStima() {
         shot("5-impostazioni-prima", state(false, false).let { it.copy(health = it.health!!.copy(percent = 90, fullMah = 4337.0, designMah = 4800.0, confidence = app.pila.core.Confidence.PRELIMINARY, measures = 1)) }, Tab.NOW, settings = true)
         rule.onNodeWithText("circa 90%").assertExists()

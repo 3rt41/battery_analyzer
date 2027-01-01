@@ -163,6 +163,16 @@ class StoreTest {
         println("eventi casuali: ${d.times.values.sumOf { it.size }} tratti, ${d.ms / 1000} s")
     }
 
+    @Test fun `l'icona della Home segue il livello`() {
+        val m = android.appwidget.AppWidgetManager.getInstance(ctx)
+        val id = org.robolectric.Shadows.shadowOf(m).createWidget(app.pila.service.IconWidget::class.java, app.pila.R.layout.icon_widget)
+        fun text() = org.robolectric.Shadows.shadowOf(m).getViewFor(id).findViewById<android.view.View>(app.pila.R.id.icon).contentDescription
+        app.pila.service.IconWidget.show(ctx, 74, false)
+        assertEquals("Pila, batteria al 74%", text())
+        app.pila.service.IconWidget.show(ctx, 9, false)
+        assertEquals("Pila, batteria al 9%", text())
+    }
+
     @Test fun `il registro di un tratto`() {
         val f = Fake(now - 100 * 60_000, 70.0, 3076.0).run(10, 40.0, true).run(56, 26.6, false).run(20, 1.0, false)
         val store = Store(ctx, Prefs(ctx)) { CellScale() }
@@ -173,6 +183,10 @@ class StoreTest {
         val s = app.pila.data.Explainer(store, app.pila.data.UsageReader(ctx)).explain(x, 3076.0)!!
         val whole = app.pila.data.Explainer(store, app.pila.data.UsageReader(ctx)).discharges(3076.0)
         assertEquals(true, whole.contains("App a schermo") && whole.contains("Punto per punto"))
+        // Una scarica appena cominciata c'è lo stesso.
+        val few = Store(ctx, Prefs(ctx)) { CellScale() }.apply { clear() }
+        Fake(now - 30 * 60_000, 70.0, 3076.0).run(20, 10.0, true).out.forEach(few::add)
+        assertEquals(true, app.pila.data.Explainer(few, app.pila.data.UsageReader(ctx)).discharges(3076.0).contains("Punto per punto"))
         assertEquals(true, s.log.contains("Eventi di Android")); assertEquals(true, s.log.lines().size > 40)
     }
 }

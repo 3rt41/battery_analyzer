@@ -139,15 +139,23 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Cosa è successo in un tratto della curva. */
     suspend fun explain(x: Stretch): Story? = withContext(Dispatchers.IO) {
-        runCatching { explainer.explain(x, pila.health().run { fullMah ?: designMah }) }.onFailure { Log.e("Pila", "tratto", it) }.getOrNull()
+        runCatching { explainer.explain(x, pila.health().run { fullMah ?: designMah }) }.onFailure { Log.e("Pila", "tratto", it) }.getOrNull()?.also { touched = it.log }
     }
 
-    /** Il registro delle ultime scariche, da copiare. */
-    suspend fun discharges(): String = withContext(Dispatchers.IO) {
+    /** Il registro dell'ultimo tratto toccato sulla curva: se lo si è guardato, probabilmente c'era qualcosa di strano. */
+    @Volatile private var touched: String? = null
+
+    /** Tutto quello che serve per capire da lontano, in un testo solo. I dati tecnici per primi: il resto costa e falserebbe i loro conti. */
+    suspend fun report(): String {
+        val first = runCatching { diagnostics() }.getOrElse { Log.e("Pila", "dati tecnici", it); "Errore nei dati tecnici: $it\n" }
+        return first + "\n" + discharges() + touched?.let { "\n\n== Ultimo tratto toccato ==\n$it" }.orEmpty()
+    }
+
+    private suspend fun discharges(): String = withContext(Dispatchers.IO) {
         runCatching { explainer.discharges(pila.health().run { fullMah ?: designMah }) }.getOrElse { Log.e("Pila", "scariche", it); "Errore: $it" }
     }
 
-    suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
+    private suspend fun diagnostics(): String = withContext(Dispatchers.IO) {
         val all = pila.store.samples()
         val check = pila.battery.designMah()?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) }
         val cost = pila.ownCost()

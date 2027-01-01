@@ -8,7 +8,7 @@
 
 <p align="center">
   Android 8.0 o successivo · in italiano · gratis, senza pubblicità, senza Internet<br>
-  Versione 1.60 · <a href="docs/come-misura.md">Come misura</a>
+  Versione 1.61 · <a href="docs/come-misura.md">Come misura</a>
 </p>
 
 Pila è un'app Android che dice come sta la batteria, quanto consuma il telefono a schermo acceso e spento, quali app pesano di più e quanto è veloce la ricarica. Quando la percentuale crolla senza motivo, aiuta a capire se è consumo vero o un errore dell'indicatore.
@@ -45,7 +45,8 @@ E anche:
 - app da segnare come normali, per non ricevere falsi allarmi
 - stato della batteria, con la capacità effettiva a confronto con quella di fabbrica
 - supporto alle batterie a doppia cella
-- registro completo delle ultime due scariche, da copiare
+- icona per la Home che si riempie come la batteria e ne scrive il livello
+- un pulsante che copia tutto, dati tecnici e ultime scariche, da mandare a chi ti aiuta
 
 <sub>Le schermate usano dati di esempio.</sub>
 
@@ -63,7 +64,7 @@ Pila **non ha il permesso di usare Internet**: i dati restano sul telefono. Esco
 
 ## Quanto consuma Pila
 
-Pila non tiene sveglio il telefono e non imposta sveglie: quando dorme il telefono, dorme anche lei. Il tempo di processore usato in background è scritto nei dati tecnici, dalle Impostazioni.
+Pila non tiene sveglio il telefono e non imposta sveglie: quando dorme il telefono, dorme anche lei. Il tempo di processore usato in background è nel testo di "Copia tutto", nelle Impostazioni.
 
 ## Domande frequenti
 

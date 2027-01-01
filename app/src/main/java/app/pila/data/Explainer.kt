@@ -75,9 +75,11 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             if (all[i].level - all[j].level >= 20) runs += i..j
             i = j + 1
         }
-        if (runs.isEmpty()) return "Nessuna scarica di almeno 20 punti negli ultimi 8 giorni"
+        // Quella in corso c'è sempre, anche se è appena cominciata.
+        val now = all.lastIndex.takeIf { it >= 0 && all[it].onBattery && runs.lastOrNull()?.last != it }?.let { z -> all.indexOfLast { !it.onBattery } + 1..z }?.takeIf { it.first < it.last }
+        val shown = listOfNotNull(now) + runs.takeLast(2).reversed()
         return "Pila, registro delle scariche. Capacità ${fullMah?.toInt()} mAh, contatore al 100% ${Episode.fullCounter(all.takeLast(2000))?.let { (it / 1000).toInt() }}\n\n" +
-            runs.takeLast(2).reversed().joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) } + if (usage.granted()) "\n\n" + compared(fullMah) else ""
+            shown.joinToString("\n\n") { discharge(all.subList(it.first, it.last + 1), fullMah) }.ifEmpty { "Nessuna scarica negli ultimi 8 giorni" } + if (usage.granted()) "\n\n" + compared(fullMah) else ""
     }
 
     /** Ogni app in background, con e senza di lei: da qui si vede subito se una pesa. */

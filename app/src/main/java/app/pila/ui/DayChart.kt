@@ -1,7 +1,5 @@
 package app.pila.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,7 +54,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -269,25 +266,17 @@ fun DayChart(samples: List<Sample>, stretches: List<Stretch>, rests: List<Rest>,
     if (sel != null) Happened(sel, explain)
 }
 
-/** Cosa è successo nel tratto scelto, e il registro da copiare. */
+/** Cosa è successo nel tratto scelto. */
 @Composable
 private fun Happened(x: Stretch, explain: suspend (Stretch) -> Story?) {
     val c = Pila.colors
     val story by produceState<Story?>(null, x.start) { value = null; value = explain(x) }
     val s = story ?: return
-    val ctx = LocalContext.current
-    var copied by remember(x.start) { mutableStateOf(false) }
     Column {
         Box(Modifier.padding(top = 18.dp, bottom = 16.dp).fillMaxWidth().height(1.dp).background(c.line))
         Text(s.title, style = Pila.title, color = c.ink)
         Text(s.text, Modifier.padding(top = 2.dp, bottom = 6.dp), style = Pila.small, color = c.muted)
         s.facts.forEach { (label, value, note) -> Fact(label, value, note) }
-        Box(Modifier.padding(top = 8.dp)) {
-            Pill(if (copied) "Copiato" else "Copia il registro", copied, {
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", s.log))
-                copied = true
-            })
-        }
     }
 }
 

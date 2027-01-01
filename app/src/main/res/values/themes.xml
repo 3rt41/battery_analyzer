@@ -1,4 +1,5 @@
 <resources>
+    <string name="icon_widget">L\'icona di Pila con il livello della batteria</string>
     <color name="window_bg">#EEF0F7</color>
     <color name="icon_bg">#151A30</color>
     <style name="Theme.Pila" parent="android:Theme.Material.Light.NoActionBar">

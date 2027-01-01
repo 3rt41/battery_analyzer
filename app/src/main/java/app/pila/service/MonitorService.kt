@@ -60,6 +60,8 @@ class MonitorService : Service() {
     /** Ultima notifica mostrata, e livello a batteria a cui si riferisce. */
     private var shown: Pair<String, String>? = null
     private var shownLevel = -1
+    /** Livello e carica disegnati sull'icona della Home. */
+    private var icon: Pair<Int, Boolean>? = null
     /** Da quando il telefono è a schermo spento e a batteria. */
     private var pauseAt: Long? = null
     private var litAt = 0L
@@ -173,6 +175,8 @@ class MonitorService : Service() {
         app.store.add(raw)
         val s = app.battery.scale().apply(raw)
         last = s
+        // A schermo spento nessuno la vede: si ridisegna alla riaccensione, e solo se è cambiato qualcosa.
+        if (s.screenOn && icon != s.level to !s.onBattery) { icon = s.level to !s.onBattery; IconWidget.show(this, s.level, !s.onBattery) }
         runCatching { updateStatus(s) }.onFailure { Log.w("Pila", "notifica", it) }
     }
 

@@ -35,13 +35,14 @@ import app.pila.core.CellLayout
 import app.pila.core.Fmt
 import app.pila.core.PhoneSpec
 import app.pila.data.Prefs
+import app.pila.service.IconWidget
 import kotlinx.coroutines.launch
 
 private val COMMANDS = listOf("BATTERY_STATS", "DUMP", "PACKAGE_USAGE_STATS", "INTERACT_ACROSS_USERS")
     .joinToString("\n") { "adb shell pm grant app.pila android.permission.$it" }
 
 @Composable
-fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, diagnostics: suspend () -> String, discharges: suspend () -> String, onClear: () -> Unit) {
+fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, report: suspend () -> String, onClear: () -> Unit) {
     val c = Pila.colors
     Panel {
         Title("Avvisi")
@@ -108,6 +109,12 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         )
     }
     Panel {
+        Title("Icona con percentuale", "Da mettere sulla Home al posto di quella normale: si riempie come la batteria e ne scrive il livello")
+        val ctx = LocalContext.current
+        if (IconWidget.canPin(ctx)) TextButton({ IconWidget.pin(ctx) }, Modifier.padding(top = 4.dp)) { Text("Aggiungi alla Home", style = Pila.strong, color = c.ink) }
+        else Text("Tieni premuto un punto vuoto della Home, poi Widget, Pila", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
+    }
+    Panel {
         Title(
             "Modalità precisa",
             if (s.access.precise) "Attiva: Pila legge i conti ufficiali di Android, app per app, background incluso."
@@ -128,24 +135,19 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         }
     }
     Panel {
-        Title("Dati", "Pila conserva 45 giorni di letture, solo su questo telefono. Non ha accesso a Internet.")
+        Title("Dati", "Pila conserva 45 giorni di letture, solo su questo telefono. Non ha accesso a Internet. Copia tutto prende dati tecnici, ultime scariche e conti di Android.")
         var ask by remember { mutableStateOf(false) }
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
-        var logged by remember { mutableStateOf(false) }
+        // Un pulsante solo, con dentro tutto: chi lo manda non deve scegliere.
+        var copy by remember { mutableStateOf("Copia tutto") }
         TextButton({
-            scope.launch {
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", discharges()))
-                logged = true
+            if (copy != WORKING) scope.launch {
+                copy = WORKING
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", report()))
+                copy = "Copiato"
             }
-        }, Modifier.padding(top = 4.dp)) { Text(if (logged) "Copiato" else "Copia il registro delle ultime scariche", style = Pila.strong, color = c.ink) }
-        var copied by remember { mutableStateOf(false) }
-        TextButton({
-            scope.launch {
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pila", diagnostics()))
-                copied = true
-            }
-        }, Modifier.padding(top = 4.dp)) { Text(if (copied) "Copiati" else "Copia i dati tecnici", style = Pila.strong, color = c.ink) }
+        }, Modifier.padding(top = 4.dp)) { Text(copy, style = Pila.strong, color = c.ink) }
         TextButton({ ask = true }) { Text("Cancella lo storico", style = Pila.strong, color = c.severe) }
         if (ask) AlertDialog(
             onDismissRequest = { ask = false },
@@ -156,6 +158,8 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         )
     }
 }
+
+private const val WORKING = "Preparo…"
 
 @Composable
 private fun Toggle(title: String, note: String, initial: Boolean, set: (Boolean) -> Unit) {
