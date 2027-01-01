@@ -32,6 +32,15 @@ object Fmt {
         }
     }
 
+    /** Somme di molti giorni: restano in ore, "112h" e non "4g 16h". */
+    fun hours(ms: Long): String {
+        val m = (ms / 60_000.0).roundToInt()
+        return if (m >= 100 * 60) int(m / 60.0) + "h" else if (m >= 60) "${m / 60}h ${(m % 60).toString().padStart(2, '0')}m" else if (ms in 1 until 60_000) "<1 min" else "$m min"
+    }
+    fun date(ts: Long): String = SimpleDateFormat("d MMM yyyy", it).format(Date(ts))
+    fun month(ts: Long): String = SimpleDateFormat("MMMM yyyy", it).format(Date(ts)).replaceFirstChar { c -> c.uppercase() }
+    fun dayMonth(ts: Long): String = SimpleDateFormat("d MMM", it).format(Date(ts))
+
     /** Una stima non merita il minuto esatto. */
     fun roughly(h: Double): String {
         val step = if (h >= 10) 60 else if (h >= 1) 10 else 5

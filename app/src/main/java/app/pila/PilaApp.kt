@@ -6,6 +6,8 @@ import android.os.Process
 import android.os.SystemClock
 import app.pila.core.Analyzer
 import app.pila.core.Cells
+import app.pila.core.UseChunk
+import app.pila.core.Uses
 import app.pila.core.ChargeForecast
 import app.pila.core.Health
 import app.pila.core.OwnCost
@@ -24,7 +26,7 @@ class PilaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        if (prefs.foreign(Build.MODEL)) store.clear()
+        if (prefs.foreign(Build.MODEL)) store.clear(uses = true)
     }
 
     // Processore usato con l'app aperta: il resto è il costo del monitoraggio.
@@ -79,7 +81,30 @@ class PilaApp : Application() {
         val s = store.samples(Analyzer.midnight(now, 2))
         val lit = Analyzer.without(Analyzer.screen(Analyzer.screenSpans(s), t.screen, t.screenFrom, t.unsure), Analyzer.dark(s))
         val apps = Analyzer.screenByDay(lit, end - 1, 1, apps = t.foreground).single().apps
-        if (apps.isNotEmpty()) prefs.appDays = saved.filterKeys { it > now - 9 * 86_400_000L } + (day to apps)
+        if (apps.isNotEmpty()) {
+            prefs.appDays = saved.filterKeys { it > now - 9 * 86_400_000L } + (day to apps)
+            // Dopo aver azzerato la batteria il conto rifatto può essere parziale: se il giorno c'è già, resta quello.
+            if (store.uses().none { it.start == day && it.end == end }) store.addUses(listOf(UseChunk(day, end, apps.toMap())), usage::label)
+        }
+    }
+
+    private var filled = 0L
+
+    /** L'uso delle app da sempre, compreso [today]. Una volta al giorno i vuoti si riempiono con ciò che Android ricorda. */
+    @Synchronized
+    fun uses(now: Long, today: List<Pair<String, Long>>): List<UseChunk> {
+        val start = Analyzer.midnight(now)
+        val live = UseChunk(start, max(now, start + 60_000), today.toMap())
+        if (filled != start && usage.granted()) {
+            val known = store.uses()
+            // I giorni contati da Pila prima che esistesse questo archivio.
+            val own = prefs.appDays.filterKeys { d -> d < start && known.none { it.start <= d && it.end > d } }
+                .map { (d, l) -> UseChunk(d, Analyzer.midnight(d + 36 * 3_600_000L), l.toMap()) }
+            val all = known + own + live
+            store.addUses(own + Uses.fill(all, usage.summaries(now)).filter { it.end <= start }, usage::label)
+            filled = start
+        }
+        return store.uses() + live
     }
 
     private var typical: Pair<Long, Map<Int, Double>>? = null

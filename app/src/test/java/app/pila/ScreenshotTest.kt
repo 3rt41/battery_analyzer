@@ -353,5 +353,23 @@ class ScreenshotTest {
     @Test fun primoAvvio() = shot("0-primo-avvio", first(), Tab.NOW)
     @Test fun primoAvvioConsumi() = shot("0-primo-avvio-consumi", first(), Tab.DRAIN)
     @Test fun primoAvvioRicarica() = shot("0-primo-avvio-ricarica", first(), Tab.CHARGE)
+    private val used = (0..13).map { i ->
+        val a = Analyzer.midnight(now, i)
+        app.pila.core.UseChunk(a, if (i == 0) now else Analyzer.midnight(now, i - 1), mapOf("a" to (95 - i * 3) * 60_000L, "b" to (40 + i) * 60_000L, "c" to 22 * 60_000L, "d" to (61 + i * 4) * 60_000L, "e" to 12 * 60_000L, "casa" to 30 * 60_000L, "f" to 20_000L))
+    }.reversed()
+    private fun usedState() = state(false, false).let { it.copy(uses = listOf(app.pila.core.UseChunk(used[0].start - 300 * 24 * 3_600_000L, used[0].start, mapOf("a" to 500 * 3_600_000L, "d" to 210 * 3_600_000L, "g" to 33 * 3_600_000L))) + used, home = "casa",
+        useNames = it.names + mapOf("e" to "Spotify", "casa" to "Launcher di sistema", "f" to "Orologio", "g" to "Un'app disinstallata")) }
+
+    @Config(qualifiers = "it-w400dp-h2200dp-xhdpi")
+    @Test fun piuUsate() {
+        shot("7-usate", usedState(), Tab.DRAIN)
+        for ((n, t) in listOf("settimana-prima" to "Periodo prima", "mese" to "Mese", "sempre" to "Sempre", "tutte" to "Tutte le app")) {
+            (if (n == "settimana-prima") rule.onNodeWithContentDescription(t) else rule.onNodeWithText(t)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            rule.mainClock.advanceTimeBy(1000)
+            save("7-usate-$n")
+        }
+        rule.onNodeWithText("Un'app disinstallata").assertExists()
+    }
+
     @Test fun vuoto() = shot("0-vuoto", UiState(now), Tab.NOW)
 }

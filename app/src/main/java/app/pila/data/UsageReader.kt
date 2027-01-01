@@ -8,6 +8,7 @@ import android.app.usage.NetworkStatsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
@@ -17,9 +18,11 @@ import app.pila.core.Busy
 import app.pila.core.EventLog
 import app.pila.core.Fmt
 import app.pila.core.Span
+import app.pila.core.UseChunk
 import app.pila.core.UseEvent
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.math.min
 
 data class UsageTimeline(
     val foreground: List<Span>,
@@ -147,6 +150,25 @@ class UsageReader(private val ctx: Context) {
         service.remove(ctx.packageName)
         return UsageTimeline(fg, screen, service, known, unsure)
     }
+
+    /** I riassunti d'uso che Android conserva: giorni, settimane, mesi e anni, dal più preciso. Arrivano fino a [until]. */
+    fun summaries(until: Long): List<UseChunk> {
+        val m = ctx.getSystemService(UsageStatsManager::class.java)
+        return listOf(UsageStatsManager.INTERVAL_DAILY, UsageStatsManager.INTERVAL_WEEKLY, UsageStatsManager.INTERVAL_MONTHLY, UsageStatsManager.INTERVAL_YEARLY).flatMap { k ->
+            runCatching { m.queryUsageStats(k, 1, until) }.getOrNull().orEmpty()
+                // Nel riassunto in corso la fine è diversa per ogni app: il periodo è uno solo, da quando è iniziato.
+                .groupBy { it.firstTimeStamp }
+                .mapNotNull { (a, l) ->
+                    val b = min(until, l.maxOf { it.lastTimeStamp })
+                    // Il riassunto in corso comprende anche oggi: lo si conosce già, e verrà tolto.
+                    if (a < 1_000_000_000_000L || b - a < 60_000) null
+                    else UseChunk(a, b, l.filter { it.totalTimeInForeground > 0 && it.packageName != "android" }.groupBy { it.packageName }.mapValues { (_, x) -> x.sumOf { it.totalTimeInForeground } })
+                }.sortedByDescending { it.start }
+        }
+    }
+
+    /** La schermata Home: ci si passa sempre, ma non è un'app che si sceglie di usare. */
+    val home: String? by lazy { pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName }
 
     /** Traffico per app, compreso il sistema e l'hotspot, dal più grande. */
     fun traffic(from: Long, to: Long): List<Pair<String, Long>> {

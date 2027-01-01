@@ -428,7 +428,7 @@ private fun AppRow(name: String, ms: Long, times: List<LongRange>) {
 }
 
 @Composable
-private fun Section(name: String, open: Boolean, onClick: () -> Unit) = Expandable(name, null, open, onClick)
+fun Section(name: String, open: Boolean, onClick: () -> Unit) = Expandable(name, null, open, onClick)
 
 /**
  * @param ms null per il titolo di una sezione

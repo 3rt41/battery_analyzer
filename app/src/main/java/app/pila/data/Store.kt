@@ -10,6 +10,7 @@ import app.pila.core.CellScale
 import app.pila.core.DozeMark
 import app.pila.core.Episode
 import app.pila.core.Slips
+import app.pila.core.UseChunk
 import app.pila.core.Sample
 import app.pila.core.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,7 +22,7 @@ import kotlinx.coroutines.flow.update
  * Chiamare fuori dal thread principale.
  */
 class Store(context: Context, private val prefs: Prefs, private val scale: () -> CellScale) {
-    private val helper = object : SQLiteOpenHelper(context, "pila.db", null, 5) {
+    private val helper = object : SQLiteOpenHelper(context, "pila.db", null, 6) {
         // Ogni lettura è una scrittura: così non costringe la memoria a sincronizzarsi ogni volta.
         init { setWriteAheadLoggingEnabled(true) }
 
@@ -33,6 +34,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
             db.execSQL("CREATE INDEX sample_ts ON sample(ts)")
             db.execSQL(MEASURE)
             db.execSQL(DOZE)
+            db.execSQL(USES)
         }
 
         /** La 1.1 salvava letture già corrette, a volte male: si tornano a grezze, e la carica dubbia si scarta. */
@@ -45,7 +47,8 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
             }
             if (old < 3) db.execSQL(DOZE)
             if (old < 4) db.execSQL("ALTER TABLE sample ADD COLUMN net INTEGER DEFAULT 0")
-            db.execSQL("ALTER TABLE sample ADD COLUMN saver INTEGER DEFAULT 0")
+            if (old < 5) db.execSQL("ALTER TABLE sample ADD COLUMN saver INTEGER DEFAULT 0")
+            db.execSQL(USES)
         }
     }
 
@@ -175,8 +178,44 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
 
     fun measures(): List<CapacityMeasure> = scale().let { k -> rawMeasures().map { it.scaled(k) } }
 
+    private var used: List<UseChunk>? = null
+
+    /** L'uso delle app da sempre, in ordine di tempo. */
     @Synchronized
-    fun clear() {
+    fun uses(): List<UseChunk> = used ?: helper.readableDatabase.rawQuery("SELECT start, until, pkg, ms FROM uses ORDER BY start", null).use { c ->
+        val out = LinkedHashMap<Pair<Long, Long>, HashMap<String, Long>>()
+        while (c.moveToNext()) out.getOrPut(c.getLong(0) to c.getLong(1)) { HashMap() }.let { if (!c.isNull(2) && c.getLong(3) > 0) it[c.getString(2)] = c.getLong(3) }
+        out.map { (k, v) -> UseChunk(k.first, k.second, v) }
+    }.also { used = it }
+
+    /** I nomi al momento del salvataggio: servono per le app disinstallate dopo. */
+    fun useNames(): Map<String, String> = helper.readableDatabase.rawQuery("SELECT pkg, MAX(label) FROM uses GROUP BY pkg", null).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: c.getString(0)) }
+    }
+
+    /** Un pezzo nuovo sostituisce quelli che stanno tutti al suo interno: il giorno contato da Pila vale più del riassunto di Android. */
+    @Synchronized
+    fun addUses(l: List<UseChunk>, label: (String) -> String) {
+        if (l.isEmpty()) return
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            for (x in l) {
+                db.delete("uses", "start >= ? AND until <= ?", arrayOf("${x.start}", "${x.end}"))
+                // Anche un periodo senza app è un periodo conosciuto.
+                for ((pkg, ms) in x.apps.ifEmpty { mapOf("" to 0L) }) db.insertWithOnConflict("uses", null, ContentValues().apply {
+                    put("start", x.start); put("until", x.end); put("pkg", pkg); put("ms", ms); put("label", if (pkg.isEmpty()) "" else label(pkg))
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        used = null
+    }
+
+    /** @param uses anche l'uso delle app: non riguarda la batteria, quindi cambiandola resta */
+    @Synchronized
+    fun clear(uses: Boolean = false) {
+        if (uses) { helper.writableDatabase.delete("uses", null, null); used = null }
         helper.writableDatabase.apply { delete("sample", null, null); delete("measure", null, null); delete("doze", null, null) }
         prefs.forget()
         cache.clear()
@@ -195,6 +234,7 @@ class Store(context: Context, private val prefs: Prefs, private val scale: () ->
         const val CLOCK = 1_735_689_600_000L
 
         /** Una riga per ricarica lunga: resta anche quando i campioni vecchi vengono eliminati. */
+        const val USES = "CREATE TABLE uses(start INTEGER, until INTEGER, pkg TEXT, ms INTEGER, label TEXT, PRIMARY KEY(start, pkg))"
         const val MEASURE = "CREATE TABLE measure(start INTEGER PRIMARY KEY, points INTEGER, counter REAL, current REAL)"
 
         /** Una riga per ogni cambio di stato del doze. */

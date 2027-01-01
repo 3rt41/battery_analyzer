@@ -23,6 +23,7 @@ import app.pila.core.Rest
 import app.pila.core.Situation
 import app.pila.core.Story
 import app.pila.core.Stretch
+import app.pila.core.UseChunk
 import app.pila.data.Explainer
 import app.pila.core.Sample
 import app.pila.core.Verdict
@@ -119,6 +120,10 @@ data class UiState(
     val stalled: Boolean = false,
     /** Android Auto attivo, letto solo quando la carica è ferma. */
     val car: Boolean = false,
+    /** L'uso delle app da sempre, oggi compreso, e i nomi. */
+    val uses: List<UseChunk> = emptyList(),
+    val useNames: Map<String, String> = emptyMap(),
+    val home: String? = null,
 ) {
     val charging get() = live != null && !live.onBattery
 
@@ -175,6 +180,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val same = if (pila.usage.granted()) pila.usage.faithful(System.currentTimeMillis() - 7 * DAY) else null
         pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check) +
             screens(all, System.currentTimeMillis(), pila.usage.granted()).second +
+            "Uso delle app: " + pila.store.uses().let { l -> "${l.size} periodi da ${l.firstOrNull()?.let { Fmt.date(it.start) } ?: "-"}; " + l.takeLast(40).joinToString { "${Fmt.date(it.start)} ${Fmt.dec(it.ms / 8.64e7)}g ${Fmt.hours(it.apps.values.sum())}" } } + "\n" +
             "Risparmio energetico: ${if (pila.battery.saver()) "acceso" else "spento"}, letture col risparmio ${all.count { it.saver }}\n" +
             "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.count { it.ts > System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) }} letture dall'avvio, ${all.size} in tutto, ${pila.store.doze().size} passaggi di doze\n" +
             "Pila aperta: ${open.cpuMs} ms di processore in ${open.ms / 1000} s, $analyses calcoli in $analysisMs ms, conti di Android in $officialMs ms. Registro di Android: ${when (same) { null -> "non leggibile"; true -> "identico alla rilettura"; else -> "DIVERSO dalla rilettura" }}\n"
@@ -364,6 +370,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         }
         val usual = Analyzer.drain(Analyzer.slice(all, now - 7 * DAY), full)
         val days = screens(all, now, usage).first
+        val uses = if (usage) runCatching { pila.uses(now, days.last().apps) }.onFailure { Log.e("Pila", "uso", it) }.getOrDefault(emptyList()) else emptyList()
+        val useNames = if (uses.isEmpty()) emptyMap() else pila.store.useNames().let { old -> uses.flatMapTo(HashSet()) { it.apps.keys }.associateWith { p -> pila.usage.label(p).takeIf { it != p } ?: old[p] ?: p } }
         val day = Analyzer.slice(all, now - DAY)
         val topped = Analyzer.sinceFull(all)
         val doze = Analyzer.doze(pila.store.doze(minOf(now - DAY, topped?.ts ?: now)), all, now)
@@ -407,7 +415,7 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
                     timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
                     check = full?.let { LevelCheck.of(checked, it) },
                     sessions = sessions, charges = charges,
-                    days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
+                    uses = uses, useNames = useNames, home = pila.usage.home, days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
                     span = all.firstOrNull()?.let { x -> ((now - x.ts) / DAY.toDouble()).roundToInt() }?.coerceAtLeast(1) ?: 1, sinceFull = sinceFull, situations = situations, half = curve(now - DAY / 2, 0), unplugged = unplugged, slipped = unplugged?.let { u -> Analyzer.slice(all, u.from).sumOf { it.slip } } ?: 0.0,
                     normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
                 )

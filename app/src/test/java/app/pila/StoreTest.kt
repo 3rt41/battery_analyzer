@@ -6,6 +6,7 @@ import app.pila.core.CapacityMeasure
 import app.pila.core.CellLayout
 import app.pila.core.CellScale
 import app.pila.core.DozeMark
+import app.pila.core.UseChunk
 import app.pila.data.Prefs
 import app.pila.data.Store
 import org.junit.Assert.assertEquals
@@ -188,5 +189,33 @@ class StoreTest {
         Fake(now - 30 * 60_000, 70.0, 3076.0).run(20, 10.0, true).out.forEach(few::add)
         assertEquals(true, app.pila.data.Explainer(few, app.pila.data.UsageReader(ctx)).discharges(3076.0).contains("Punto per punto"))
         assertEquals(true, s.log.contains("Eventi di Android")); assertEquals(true, s.log.lines().size > 40)
+    }
+
+    @Test fun `aggiorna il database della 1_66 senza perdere le letture`() {
+        val f = ctx.getDatabasePath("pila.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(f, null).use { db ->
+            db.execSQL("CREATE TABLE sample(ts INTEGER NOT NULL, elapsed INTEGER, uptime INTEGER, level INTEGER, charge INTEGER, ma INTEGER, mv INTEGER, temp INTEGER, plugged INTEGER, screen INTEGER, bright INTEGER, sig INTEGER, gap INTEGER, net INTEGER DEFAULT 0, saver INTEGER DEFAULT 0)")
+            db.execSQL("CREATE TABLE measure(start INTEGER PRIMARY KEY, points INTEGER, counter REAL, current REAL)")
+            db.execSQL("CREATE TABLE doze(ts INTEGER NOT NULL, mode INTEGER, start INTEGER)")
+            db.execSQL("INSERT INTO sample VALUES($now,1,1,50,2976000,-800,3900,300,0,1,40,3,0,1,0)")
+            db.version = 5
+        }
+        val st = Store(ctx, Prefs(ctx)) { CellScale() }
+        assertEquals(50, st.samples().single().level)
+        assertEquals(emptyList<UseChunk>(), st.uses())
+    }
+
+    @Test fun `l'uso delle app resta con il suo nome e sopravvive al cambio batteria`() {
+        val d = 86_400_000L
+        val st = Store(ctx, Prefs(ctx)) { CellScale() }
+        st.addUses(listOf(UseChunk(0, d / 2, mapOf("a" to 5L)), UseChunk(d, 2 * d, emptyMap()))) { "Nome $it" }
+        // Il giorno intero sostituisce il pezzo che conteneva.
+        st.addUses(listOf(UseChunk(0, d, mapOf("a" to 9L, "b" to 3L)))) { "Nome $it" }
+        st.clear()
+        val again = Store(ctx, Prefs(ctx)) { CellScale() }
+        assertEquals(listOf(UseChunk(0, d, mapOf("a" to 9L, "b" to 3L)), UseChunk(d, 2 * d, emptyMap())), again.uses())
+        assertEquals("Nome a", again.useNames()["a"])
+        again.clear(uses = true)
+        assertEquals(0, again.uses().size)
     }
 }

@@ -153,7 +153,7 @@ fun SettingsScreen(s: UiState, prefs: Prefs, a: Actions, onChanged: () -> Unit, 
         if (ask) AlertDialog(
             onDismissRequest = { ask = false },
             title = { Text("Cancellare lo storico?") },
-            text = { Text("Perderai consumi, ricariche e misure di capacità. Non si può annullare.") },
+            text = { Text("Perderai consumi, ricariche e misure di capacità. Le app più usate restano. Non si può annullare.") },
             confirmButton = { TextButton({ ask = false; onClear() }) { Text("Cancella", color = c.severe) } },
             dismissButton = { TextButton({ ask = false }) { Text("Annulla", color = c.ink) } },
         )

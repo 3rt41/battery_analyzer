@@ -25,7 +25,16 @@ import app.pila.core.AppEnergy
 import app.pila.core.Hidden
 import app.pila.core.Suspect
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import app.pila.core.UseSpan
+import app.pila.core.Uses
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -260,6 +269,7 @@ fun DrainScreen(s: UiState, a: Actions) {
         }
         DayBars(s.days, s.names)
     }
+    if (s.uses.any { it.apps.isNotEmpty() }) MostUsed(s)
     Panel {
         // Un elenco alla volta, e dice cosa misura: i conti di Android quando ci sono, altrimenti il telefono intero mentre usi l'app.
         val official = r.energy != null || r.waiting
@@ -419,6 +429,78 @@ private fun Share(color: Color, name: String, pct: Double, note: String?) = Row(
     Text("${Fmt.dec(pct)}%", style = Pila.strong, color = Pila.colors.ink)
 }
 
+/** Le app più usate in una settimana, in un mese o da sempre; con le frecce si torna indietro. */
+@Composable
+private fun MostUsed(s: UiState) = Panel {
+    val c = Pila.colors
+    var span by rememberSaveable { mutableStateOf(UseSpan.WEEK) }
+    var back by rememberSaveable { mutableStateOf(0) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val depth = remember(s.uses, span) { Uses.depth(s.uses, span, s.asOf) }
+    val at = back.coerceAtMost(depth)
+    val p = remember(s.uses, span, at) { Uses.period(s.uses, span, at, s.asOf) }
+    val before = remember(s.uses, span, at) { if (at < depth) Uses.period(s.uses, span, at + 1, s.asOf) else null }
+
+    Title("App più usate")
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((k, t) in listOf(UseSpan.WEEK to "Settimana", UseSpan.MONTH to "Mese", UseSpan.ALL to "Sempre")) Pill(t, span == k, { span = k; back = 0 })
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            val (a, b) = Uses.bounds(span, at, s.asOf)
+            Text(
+                when (span) {
+                    UseSpan.ALL -> "Dal ${Fmt.date(p.start)}"
+                    UseSpan.MONTH -> Fmt.month(a)
+                    UseSpan.WEEK -> if (at == 0) "Questa settimana" else if (at == 1) "Settimana scorsa" else "${Fmt.dayMonth(a)} - ${Fmt.dayMonth(b - HOUR * 12)}"
+                },
+                style = Pila.small, color = c.muted,
+            )
+            Text(Fmt.hours(p.total), style = Pila.figure, color = c.ink)
+        }
+        if (depth > 0) {
+            Arrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Periodo prima", at < depth) { back = at + 1 }
+            Arrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Periodo dopo", at > 0) { back = at - 1 }
+        }
+    }
+    val gap = before?.takeIf { it.total > 0 }?.let { p.perDay - it.perDay }
+    val than = if (span == UseSpan.WEEK) "della settimana prima" else "del mese prima"
+    Text(
+        "In media ${Fmt.hours(p.perDay)} al giorno" + when {
+            gap == null -> ""
+            kotlin.math.abs(gap) < 5 * 60_000 -> ", come ${than.replaceFirst("del", "nel")}"
+            else -> ", ${Fmt.hours(kotlin.math.abs(gap))} in ${if (gap > 0) "più" else "meno"} $than"
+        },
+        Modifier.padding(top = 2.dp), style = Pila.small, color = c.muted,
+    )
+    val top = p.apps.filter { it.first != s.home }.take(6)
+    if (top.isEmpty()) { Text("Nessun dato in questo periodo", Modifier.padding(top = 16.dp), style = Pila.small, color = c.muted); return@Panel }
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in 0 until 6) Column(Modifier.weight(1f).semantics(mergeDescendants = true) { top.getOrNull(i)?.let { contentDescription = s.useNames[it.first] ?: it.first } }, horizontalAlignment = Alignment.CenterHorizontally) {
+            val x = top.getOrNull(i) ?: return@Column
+            Box(Modifier.width(28.dp).height(120.dp).clip(RoundedCornerShape(10.dp)).background(c.raised), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight((x.second.toFloat() / top[0].second).coerceIn(.04f, 1f)).background(c.on, RoundedCornerShape(10.dp)))
+            }
+            Spacer(Modifier.height(10.dp))
+            AppIcon(x.first, 32.dp)
+            Text(Fmt.hours(x.second), Modifier.padding(top = 6.dp), style = Pila.tiny, color = c.ink, maxLines = 1, softWrap = false)
+        }
+    }
+    Section("Tutte le app", all) { all = !all }
+    if (all) p.apps.take(40).forEach { (pkg, ms) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppIcon(pkg, 28.dp)
+            Text(s.useNames[pkg] ?: pkg, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Fmt.hours(ms), style = Pila.strong, color = c.ink)
+        }
+    }
+}
+
+@Composable
+private fun Arrow(icon: ImageVector, name: String, on: Boolean, go: () -> Unit) = IconButton(go, enabled = on) {
+    Icon(icon, name, tint = if (on) Pila.colors.ink else Pila.colors.line)
+}
+
 /** Una risposta sola, sempre presente: c'è un'app che consuma a schermo spento, forse c'è, oppure no. */
 @Composable
 private fun HiddenDrain(h: Hidden, a: Actions) {
@@ -474,7 +556,7 @@ private fun AppRow(pkg: String, label: String, value: String?, share: Float?, co
 }
 
 @Composable
-private fun AppIcon(pkg: String) {
+private fun AppIcon(pkg: String, size: Dp = 40.dp) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, pkg) {
         value = if (pkg.isEmpty()) null else withContext(Dispatchers.IO) {
@@ -482,9 +564,9 @@ private fun AppIcon(pkg: String) {
         }
     }
     val b = bmp
-    if (b != null) Image(b, null, Modifier.size(40.dp))
-    else Box(Modifier.size(40.dp).background(Pila.colors.raised, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Android, null, Modifier.size(22.dp), tint = Pila.colors.muted)
+    if (b != null) Image(b, null, Modifier.size(size))
+    else Box(Modifier.size(size).background(Pila.colors.raised, RoundedCornerShape(size * .3f)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Android, null, Modifier.size(size * .55f), tint = Pila.colors.muted)
     }
 }
 
