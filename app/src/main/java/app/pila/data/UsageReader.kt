@@ -11,10 +11,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Process
+import android.os.SystemClock
 import app.pila.core.BackgroundUse
 import app.pila.core.Busy
+import app.pila.core.EventLog
 import app.pila.core.Fmt
 import app.pila.core.Span
+import app.pila.core.UseEvent
 import java.util.concurrent.TimeUnit
 
 data class UsageTimeline(
@@ -57,7 +60,32 @@ class UsageReader(private val ctx: Context) {
 
     fun installed(pkg: String) = runCatching { pm.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
 
-    fun timeline(from: Long, to: Long): UsageTimeline {
+    private val log = EventLog(::read)
+
+    /** Solo i tipi che servono a [timeline]. */
+    private fun read(from: Long, to: Long): List<UseEvent>? {
+        val l = ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to) ?: return null
+        val e = UsageEvents.Event()
+        val out = ArrayList<UseEvent>()
+        // Gli stessi pochi nomi si ripetono migliaia di volte: se ne tiene uno solo.
+        val names = HashMap<String, String>()
+        fun one(s: String?) = (s ?: "").let { names.getOrPut(it) { it } }
+        while (l.hasNextEvent()) {
+            l.getNextEvent(e)
+            if (e.eventType in USED) out += UseEvent(e.eventType, e.timeStamp, one(e.packageName), one(e.className))
+        }
+        return out
+    }
+
+    /** Ciò che si ricava dal registro già letto coincide con una lettura da capo? Solo per i dati tecnici. */
+    fun faithful(from: Long): Boolean {
+        val to = System.currentTimeMillis()
+        return timeline(from, to) == timeline(read(from, to), from, to)
+    }
+
+    fun timeline(from: Long, to: Long): UsageTimeline = timeline(log.get(from, to, System.currentTimeMillis(), SystemClock.elapsedRealtime()), from, to)
+
+    private fun timeline(events: List<UseEvent>?, from: Long, to: Long): UsageTimeline {
         val fg = ArrayList<Span>()
         val screen = ArrayList<LongRange>()
         val service = HashMap<String, ArrayList<LongRange>>()
@@ -84,32 +112,28 @@ class UsageReader(private val ctx: Context) {
             if (at > a) service.getOrPut(p) { ArrayList() } += a..at
         }
 
-        val events = ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to)
-            ?: return UsageTimeline(fg, screen, service)
-        val e = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            val t = e.timeStamp
-            when (e.eventType) {
+        for (e in events ?: return UsageTimeline(fg, screen, service)) {
+            val t = e.ts
+            when (e.type) {
                 ACTIVITY_RESUMED -> {
-                    close(t); pkg = e.packageName; cls = e.className; since = t
+                    close(t); pkg = e.pkg; cls = e.cls; since = t
                 }
                 // Chiusa l'ultima aperta non si torna a quella di prima: Android non sempre avvisa quando finisce, e un'app
                 // rimasta in sospeso si prenderebbe ore di schermo che nessuno ha guardato.
-                ACTIVITY_PAUSED -> if (e.packageName == pkg && e.className == cls) close(t)
+                ACTIVITY_PAUSED -> if (e.pkg == pkg && e.cls == cls) close(t)
                 SCREEN_ON -> { known = known ?: t; if (lit > 0) unsure += lit..t; lit = t }
                 SCREEN_OFF -> { known = known ?: t; close(t); dark(t) }
                 SHUTDOWN -> { close(t); dark(t); started.keys.toList().forEach { stopped(it, t) }; running.clear() }
                 SERVICE_START -> {
-                    running.getOrPut(e.packageName) { HashSet() } += e.className ?: ""
-                    started.getOrPut(e.packageName) { t }
+                    running.getOrPut(e.pkg) { HashSet() } += e.cls
+                    started.getOrPut(e.pkg) { t }
                 }
                 SERVICE_STOP -> {
                     // Mai vista partire: era già attiva all'inizio del periodo.
-                    val m = running.getOrPut(e.packageName) { started[e.packageName] = from; HashSet() }
-                    m.remove(e.className ?: "")
+                    val m = running.getOrPut(e.pkg) { started[e.pkg] = from; HashSet() }
+                    m.remove(e.cls)
                     // Conta l'app una volta sola anche con più servizi attivi insieme.
-                    if (m.isEmpty()) stopped(e.packageName, t)
+                    if (m.isEmpty()) stopped(e.pkg, t)
                 }
             }
         }
@@ -123,6 +147,8 @@ class UsageReader(private val ctx: Context) {
     /** Indizi sul background: servizi attivi e traffico di rete, le due attività che impediscono il riposo. */
     fun background(from: Long, to: Long, service: Map<String, List<LongRange>>): List<BackgroundUse> {
         val bytes = HashMap<String, Long>()
+        // Ogni app compare in molte righe: il nome si chiede una volta sola.
+        val owner = HashMap<Int, String>()
         val nsm = ctx.getSystemService(NetworkStatsManager::class.java)
         @Suppress("DEPRECATION")
         for (type in intArrayOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE)) {
@@ -132,7 +158,7 @@ class UsageReader(private val ctx: Context) {
                     while (stats.hasNextBucket()) {
                         stats.getNextBucket(b)
                         if (b.state == NetworkStats.Bucket.STATE_FOREGROUND) continue
-                        val p = packageOf(b.uid) ?: continue
+                        val p = owner.getOrPut(b.uid) { packageOf(b.uid) ?: "" }.ifEmpty { null } ?: continue
                         bytes.merge(p, b.rxBytes + b.txBytes, Long::plus)
                     }
                 }
@@ -220,6 +246,7 @@ class UsageReader(private val ctx: Context) {
         const val SERVICE_START = 19
         const val SERVICE_STOP = 20
         const val SHUTDOWN = 26
+        val USED = setOf(ACTIVITY_RESUMED, ACTIVITY_PAUSED, SCREEN_ON, SCREEN_OFF, SERVICE_START, SERVICE_STOP, SHUTDOWN)
         val NAMES = mapOf(
             ACTIVITY_RESUMED to "apre", ACTIVITY_PAUSED to "chiude", 7 to "tocco", 10 to "notifica vista", 12 to "notifica", SCREEN_ON to "SCHERMO ACCESO",
             SCREEN_OFF to "SCHERMO SPENTO", 17 to "blocco", 18 to "sblocco", SERVICE_START to "servizio avviato", SERVICE_STOP to "servizio fermato",

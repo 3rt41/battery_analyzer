@@ -151,10 +151,14 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val all = pila.store.samples()
         val check = pila.battery.designMah()?.let { LevelCheck.of(LevelCheck.lastCharge(all), it) }
         val cost = pila.ownCost()
+        // Prima del controllo qui sotto, che rilegge tutto e costerebbe di suo.
+        val open = pila.openCost()
+        val same = if (pila.usage.granted()) pila.usage.faithful(System.currentTimeMillis() - 7 * DAY) else null
         pila.battery.diagnostics(pila.store.rawMeasures(), Analyzer.sessions(all).lastOrNull(), check) +
             screens(all, System.currentTimeMillis(), pila.usage.granted()).second +
             "Risparmio energetico: ${if (pila.battery.saver()) "acceso" else "spento"}, letture col risparmio ${all.count { it.saver }}\n" +
-            "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.count { it.ts > System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) }} letture dall'avvio, ${all.size} in tutto, ${pila.store.doze().size} passaggi di doze\n"
+            "Pila in background: ${cost.cpuMs} ms di processore in ${cost.ms / 60_000} min, ${all.count { it.ts > System.currentTimeMillis() - (SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()) }} letture dall'avvio, ${all.size} in tutto, ${pila.store.doze().size} passaggi di doze\n" +
+            "Pila aperta: ${open.cpuMs} ms di processore in ${open.ms / 1000} s, $analyses calcoli in $analysisMs ms. Registro di Android: ${when (same) { null -> "non leggibile"; true -> "identico alla rilettura"; else -> "DIVERSO dalla rilettura" }}\n"
     }
 
     /** Da tenere attiva solo con l'app visibile. */
@@ -178,6 +182,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var analyzed: Triple<Period, Int, Boolean?>? = null
     private var analyzedAt = 0L
+    private var analyses = 0
+    private var analysisMs = 0L
 
     /** Tornando nell'app si rifanno i conti solo se intanto è cambiato un permesso. */
     fun resumed() {
@@ -198,6 +204,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
             analyzedAt = SystemClock.elapsedRealtime()
             try {
                 analyze(p)
+                analyses++
+                analysisMs += SystemClock.elapsedRealtime() - analyzedAt
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

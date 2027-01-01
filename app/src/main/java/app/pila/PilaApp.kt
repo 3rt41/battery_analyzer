@@ -46,6 +46,13 @@ class PilaApp : Application() {
         return OwnCost(max(0, cpu - uiCpu), max(0, at - Process.getStartElapsedRealtime() - uiMs))
     }
 
+    /** Costo con l'app aperta, da quando il processo è partito. */
+    @Synchronized
+    fun openCost(): OwnCost {
+        val open = openCpu >= 0
+        return OwnCost(uiCpu + if (open) Process.getElapsedCpuTime() - openCpu else 0, uiMs + if (open) SystemClock.elapsedRealtime() - openAt else 0)
+    }
+
     /** Ricontrolla con le ricariche lunghe già misurate quante celle leggono corrente e contatore. */
     fun settle() {
         val design = battery.designMah() ?: return

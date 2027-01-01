@@ -7,6 +7,8 @@ import app.pila.core.DayScreen
 import app.pila.core.DozeMark
 import app.pila.core.ChargeForecast
 import app.pila.core.Episode
+import app.pila.core.EventLog
+import app.pila.core.UseEvent
 import app.pila.core.Slips
 import app.pila.core.Smooth
 import app.pila.core.Intake
@@ -687,6 +689,36 @@ class AnalyzerTest {
         val f = Fake(t0, 60.0); val left = ArrayList<Double>()
         while (f.level < 99) { f.run(1, 60.0, false, plugged = 1); if (f.out.size > 5) min(f, 4800.0)?.let(left::add) }
         assertTrue(left.first() > left.last() && left.last() < 5)
+    }
+
+    @Test fun `il registro letto a pezzi è identico a quello riletto da capo`() {
+        val day = 86_400_000L
+        val rnd = java.util.Random(7)
+        val all = ArrayList<UseEvent>() // spesso due eventi nello stesso istante
+        var t = t0 - 9 * day
+        while (t < t0 + 3 * day) { all += UseEvent(rnd.nextInt(3), t, "p${rnd.nextInt(5)}", "c"); t += rnd.nextInt(4) * 20_000L }
+        var read = 0L
+        var skew = 0L
+        val log = EventLog { a, b -> read += b - a; all.map { it.copy(ts = it.ts + skew) }.filter { it.ts in a until b } }
+        var now = t0
+        var full = 0L
+        for (i in 0 until 300) {
+            now += rnd.nextInt(20 * 60_000)
+            if (i == 200) skew = 5_000 // l'ora cambia: Android sposta anche gli eventi vecchi
+            val a = now + skew - longArrayOf(7 * day, day, 3_600_000L)[rnd.nextInt(3)]
+            val b = if (rnd.nextBoolean()) now + skew else a + day / 48
+            full += now + skew - a
+            assertEquals(all.map { it.copy(ts = it.ts + skew) }.filter { it.ts in a until b }, log.get(a, b, now + skew, now))
+        }
+        assertTrue("letti ${read / day} giorni invece di ${full / day}", read < full / 10)
+    }
+
+    @Test fun `registro non leggibile`() {
+        var ok = false
+        val log = EventLog { a, _ -> if (ok) listOf(UseEvent(1, a, "p", "c")) else null }
+        assertNull(log.get(t0, t0 + 1000, t0 + 1000, 0))
+        ok = true // appena dato il permesso si legge tutto
+        assertEquals(1, log.get(t0, t0 + 1000, t0 + 1000, 0)!!.size)
     }
 
     @Test fun `collegata ma la carica non sale`() {
