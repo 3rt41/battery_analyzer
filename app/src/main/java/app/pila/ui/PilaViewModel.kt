@@ -58,6 +58,8 @@ data class DrainReport(
     val judged: DrainStats = stats,
     /** Nomi delle app lasciate fuori dal giudizio, a schermo acceso e spento. */
     val spared: Pair<List<String>, List<String>> = emptyList<String>() to emptyList(),
+    /** I conti di Android stanno arrivando: servono secondi, intanto il resto si vede. */
+    val waiting: Boolean = false,
     /** Quanto è sceso in tutto il telefono nel periodo di [energy], null se non si sa. */
     val energyPct: Double? = null,
 )
@@ -380,34 +382,39 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val unplugged = Analyzer.unplugged(all, full)
         val charges = Analyzer.charges(all, full).take(12)
         val situations = Analyzer.situations(all, full)
-        val (energy, energyPct) = accounts.await()?.let { energy(it, all, full, now) } ?: (null to null)
-        val current = measured.copy(energy = energy, energyPct = energyPct)
-        val access = access()
-        val hidden = if (!usage) null else {
-            val x = Analyzer.slice(all, last.first, last.last)
-            val d = current.judged.takeIf { it.offReady } ?: usual
-            // I conti di Android bastano da soli, se si può dire quanto ogni app è stata aperta intanto.
-            val proof = energy?.takeIf { l -> l.any { it.screenPct != null } }
-            val found = if (proof == null) suspects.get().orEmpty() else emptyList()
-            val active = recent?.service.orEmpty().filterKeys { k -> found.any { it.pkg == k } }
-                .mapValues { (_, l) -> current.stats.offMs - Analyzer.drain(x, null, Busy(off = l)).offMs }
-            Analyzer.hidden(d, found, active, proof, normal)
+        // I conti di Android arrivano per ultimi: il resto si mostra subito, e si completa quando ci sono.
+        fun show(accounts: Accounts?, waiting: Boolean) {
+            val (energy, energyPct) = accounts?.let { energy(it, all, full, now) } ?: (null to null)
+            val current = measured.copy(energy = energy, energyPct = energyPct, waiting = waiting)
+            val access = access()
+            val hidden = if (!usage) null else if (waiting) _state.value.hidden else {
+                val x = Analyzer.slice(all, last.first, last.last)
+                val d = current.judged.takeIf { it.offReady } ?: usual
+                // I conti di Android bastano da soli, se si può dire quanto ogni app è stata aperta intanto.
+                val proof = energy?.takeIf { l -> l.any { it.screenPct != null } }
+                val found = if (proof == null) suspects.get().orEmpty() else emptyList()
+                val active = recent?.service.orEmpty().filterKeys { k -> found.any { it.pkg == k } }
+                    .mapValues { (_, l) -> current.stats.offMs - Analyzer.drain(x, null, Busy(off = l)).offMs }
+                Analyzer.hidden(d, found, active, proof, normal)
+            }
+            _state.update {
+                it.copy(
+                    now = now, asOf = now, access = access, period = p, current = current, selected = other ?: current,
+                    hidden = hidden,
+                    mixedRate = current.stats.mixedRate ?: usual.mixedRate,
+                    onRate = current.stats.takeIf { x -> x.onReady }?.onRate ?: usual.onRate,
+                    offRate = current.stats.takeIf { x -> x.offReady }?.offRate ?: usual.offRate,
+                    timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
+                    check = full?.let { LevelCheck.of(checked, it) },
+                    sessions = sessions, charges = charges,
+                    days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
+                    span = all.firstOrNull()?.let { x -> ((now - x.ts) / DAY.toDouble()).roundToInt() }?.coerceAtLeast(1) ?: 1, sinceFull = sinceFull, situations = situations, half = curve(now - DAY / 2, 0), unplugged = unplugged, slipped = unplugged?.let { u -> Analyzer.slice(all, u.from).sumOf { it.slip } } ?: 0.0,
+                    normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
+                )
+            }
         }
-        _state.update {
-            it.copy(
-                now = now, asOf = now, access = access, period = p, current = current, selected = other ?: current,
-                hidden = hidden,
-                mixedRate = current.stats.mixedRate ?: usual.mixedRate,
-                onRate = current.stats.takeIf { x -> x.onReady }?.onRate ?: usual.onRate,
-                offRate = current.stats.takeIf { x -> x.offReady }?.offRate ?: usual.offRate,
-                timeline = day, stretches = Analyzer.stretches(day, rests, full), rests = rests,
-                check = full?.let { LevelCheck.of(checked, it) },
-                sessions = sessions, charges = charges,
-                days = days, names = days.flatMap { d -> d.apps.map { x -> x.first } }.distinct().associateWith(pila.usage::label), health = health, facts = facts,
-                span = all.firstOrNull()?.let { x -> ((now - x.ts) / DAY.toDouble()).roundToInt() }?.coerceAtLeast(1) ?: 1, sinceFull = sinceFull, situations = situations, half = curve(now - DAY / 2, 0), unplugged = unplugged, slipped = unplugged?.let { u -> Analyzer.slice(all, u.from).sumOf { it.slip } } ?: 0.0,
-                normal = normal.map { p -> NormalApp(p, pila.usage.label(p)) }.sortedBy { n -> n.label.lowercase() },
-            )
-        }
+        if (!accounts.isCompleted && _state.value.current?.energy == null && pila.usage.preciseGranted()) show(null, true)
+        show(accounts.await(), false)
     }
 
     private companion object { const val DAY = 86_400_000L }

@@ -262,7 +262,7 @@ fun DrainScreen(s: UiState, a: Actions) {
     }
     Panel {
         // Un elenco alla volta, e dice cosa misura: i conti di Android quando ci sono, altrimenti il telefono intero mentre usi l'app.
-        val official = r.energy != null
+        val official = r.energy != null || r.waiting
         Title(
             if (official) "Consumo delle app" else "Mentre usi le app",
             if (!s.access.usage) null else if (official) "Dall'ultima carica completa. Tocca un'app per il dettaglio"
@@ -275,6 +275,7 @@ fun DrainScreen(s: UiState, a: Actions) {
                     Text("Attiva", style = Pila.strong)
                 }
             }
+            r.waiting -> Text("Android sta preparando i conti, qualche secondo", Modifier.padding(top = 10.dp), style = Pila.small, color = c.muted)
             r.energy != null -> AppsByUse(r.energy, r.energyPct, a)
             else -> {
                 // Tra le app che hanno pesato di più, prima quelle che consumano più in fretta.
@@ -403,6 +404,7 @@ private fun AppUse(x: AppEnergy, top: Double, a: Actions) {
         val ms = x.screenMs
         Share(c.on, "A schermo acceso", front!!, if (ms != null && ms >= 5 * 60_000) "Display compreso, ${Fmt.dec(front / (ms / HOUR.toDouble()))}% all'ora" else "Display compreso")
         Share(c.off, "In background", back!!, if (x.wakeMs >= 60_000) "Ha tenuto sveglio il telefono per ${Fmt.duration(x.wakeMs)}" else null)
+        x.cause?.let { Text("Pesa soprattutto $it", style = Pila.small, color = c.muted) }
         Pill("Impostazioni dell'app", false, { a.openApp(x.pkg) })
     }
 }

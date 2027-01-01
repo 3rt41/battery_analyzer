@@ -94,6 +94,8 @@ data class AppDrain(val pkg: String, val label: String, val ms: Long, val pct: D
 data class AppEnergy(
     val pkg: String, val label: String, val mah: Double, val wakeMs: Long = 0,
     val pct: Double? = null, val screenMs: Long? = null, val screenPct: Double? = null, val bgMah: Double? = null,
+    /** Cosa pesa di più oltre a display e processore: "la fotocamera", "il GPS". */
+    val cause: String? = null,
 ) {
     /** In background. Senza la divisione di Android, ciò che supera quanto è sceso il telefono con l'app davanti. */
     val back: Double? get() = when {

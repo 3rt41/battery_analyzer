@@ -768,13 +768,21 @@ class AnalyzerTest {
     }
 
     @Test fun `quanto consuma un'app, sullo schermo e in background`() {
-        val b = BatteryStatsParser.background(sequenceOf(
+        val b = BatteryStatsParser.usage(sequenceOf(
             "  Estimated power use (mAh):", "    Global", "      screen: 300 apps: 300",
             "    UID u0a123: 185 fg: 20.1 bg: 150 fgs: 3.5 cached: 1.00 ( screen=8.2 (8m 1s) cpu=100 (9m) cpu:fg=20.1 wakelock=2.4 (3m) ) ",
             "    UID u10a5: 6.20 fg: 6.20 ( cpu=6.20 ) ", "    UID 1000: 90.5 ( cpu=90.5 wakelock=1.5 ) ", "    UID u0i7: 2 bg: 2 ( cpu=2 ) ",
         ))
-        assertEquals(setOf(10123, 1010005, 1000), b.keys); assertEquals(156.9, b[10123]!!, .01); assertEquals(0.0, b[1010005]!!, 0.0)
-        assertTrue(BatteryStatsParser.background(sequenceOf("    UID 1000: 90.5 ( cpu=90.5 wakelock=1.5 ) ")).isEmpty())
+        assertEquals(setOf(10123, 1010005, 1000), b.keys); assertEquals(156.9, b[10123]!!.bgMah, .01); assertEquals(0.0, b[1010005]!!.bgMah, 0.0)
+        assertTrue(BatteryStatsParser.usage(sequenceOf("    UID 1000: 90.5 ( cpu=90.5 wakelock=1.5 ) ")).isEmpty())
+        // Dal telefono vero: la fotocamera di WhatsApp non è background, e Intesa pesa per il GPS.
+        val real = BatteryStatsParser.usage(sequenceOf(
+            "    UID u0a340: 280 fg: 36.6 bg: 28.8 fgs: 0.709 cached: 48.7 ( screen=84.2 (35m 23s 282ms) cpu=33.2 cpu:fg=11.9 cpu:bg=14.4 camera=155 (4m 26s 450ms) camera:fg=24.1 camera:bg=12.0 camera:fgs=0.325 camera:cached=40.8 audio=0 (3m 3s) ) ",
+            "    UID u0a335: 184 fg: 44.1 bg: 3.32 fgs: 0.00384 cached: 50.2 ( screen=20.8 (8m 44s 995ms) cpu=75.0 cpu:cached=28.9 camera=1.41 (2s 425ms) camera:cached=0.00377 gnss=86.9 (9m) ) ",
+            "    UID u0a329: 144 fg: 32.6 bg: 1.58 cached: 0.926 ( screen=107 (45m 2s 817ms) cpu=35.3 wifi=1.2 (4s) ) ",
+        ))
+        assertEquals(25.4, real[10340]!!.bgMah, .1); assertEquals("la fotocamera", real[10340]!!.cause)
+        assertEquals(53.5, real[10335]!!.bgMah, .1); assertEquals("il GPS", real[10335]!!.cause); assertNull(real[10329]!!.cause)
         // Il display si conta una volta sola, nella parte misurata a schermo acceso.
         val x = AppEnergy("i", "Banca", 200.0, pct = 4.0, screenMs = 8 * 60_000, screenPct = 2.5, bgMah = 150.0)
         assertEquals(2.5, x.front!!, .001); assertEquals(3.0, x.back!!, .001); assertEquals(5.5, x.total!!, .001)

@@ -1,7 +1,12 @@
 package app.pila.data
 
-/** @param bgMah la parte usata in background, null se non si sa */
-data class UidPower(val uid: Int, val mah: Double, val wakeMs: Long, val bgMah: Double? = null)
+data class UidPower(val uid: Int, val mah: Double, val wakeMs: Long)
+
+/**
+ * @param bgMah quanto ha usato mentre non era sullo schermo
+ * @param cause la parte del telefono che pesa di più, oltre a display e processore, solo se conta davvero
+ */
+data class UidUse(val bgMah: Double, val cause: String?)
 
 /** @param since da quando Android conta, in genere dall'ultima carica completa */
 data class BatteryStats(val since: Long?, val uids: List<UidPower>)
@@ -29,23 +34,29 @@ object BatteryStatsParser {
 
     private val UID = Regex("""^\s*UID (?:u(\d+)a(\d+)|(\d+)): ([\d.]+)(.*?) \( (.*)""")
     private val STATE = Regex("""\b(fg|bg|fgs|cached): ([\d.]+)""")
-    private val WAKELOCK = Regex("""\bwakelock=([\d.]+)""")
+    private val PART = Regex("""\b([a-z_]+(?::[a-z]+)?)=([\d.]+)""")
+    private val CAUSES = mapOf("camera" to "la fotocamera", "gnss" to "il GPS", "mobile_radio" to "la rete mobile", "wifi" to "il Wi-Fi", "flashlight" to "la torcia")
 
     /**
      * Legge `dumpsys batterystats --usage`: "UID u0a123: 185 fg: 20.1 bg: 160 fgs: 3 cached: 1 ( screen=.. cpu=.. )".
-     * Android dà uno stato solo ad alcune voci; tra le altre, tenere sveglio il telefono è sempre background.
-     * @return quanti mAh ogni app ha usato mentre non era sullo schermo. Vuoto se questo Android non lo distingue
+     * Android dà uno stato solo ad alcune voci; tra le altre, tenere sveglio il telefono è sempre background. La fotocamera invece
+     * non lo è mai: senza un'app davanti Android la vieta, ma appena l'app si chiude gliela segna lo stesso in background.
+     * Vuoto se questo Android non distingue il background.
      */
-    fun background(lines: Sequence<String>): Map<Int, Double> {
-        val out = HashMap<Int, Double>()
+    fun usage(lines: Sequence<String>): Map<Int, UidUse> {
+        val out = HashMap<Int, UidUse>()
         var split = false
         for (line in lines) {
             val m = UID.find(line) ?: continue
-            val (user, app, plain, _, states, parts) = m.destructured
+            val (user, app, plain, whole, states, rest) = m.destructured
             val uid = plain.toIntOrNull() ?: ((user.toIntOrNull() ?: continue) * 100_000 + 10_000 + (app.toIntOrNull() ?: continue))
             val s = STATE.findAll(states).associate { it.groupValues[1] to (it.groupValues[2].toDoubleOrNull() ?: 0.0) }
             if (s.isNotEmpty()) split = true
-            out.merge(uid, s.filterKeys { it != "fg" }.values.sum() + (WAKELOCK.find(parts)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0), Double::plus)
+            val parts = PART.findAll(rest).associate { it.groupValues[1] to (it.groupValues[2].toDoubleOrNull() ?: 0.0) }
+            fun part(k: String) = parts[k] ?: 0.0
+            val bg = s.filterKeys { it != "fg" }.values.sum() + part("wakelock") - part("camera:bg") - part("camera:cached")
+            val cause = CAUSES.keys.maxByOrNull(::part)?.takeIf { part(it) >= .3 * (whole.toDoubleOrNull() ?: 0.0) && part(it) >= 20 }
+            out[uid] = UidUse(bg.coerceAtLeast(0.0), cause?.let(CAUSES::get))
         }
         return if (split) out else emptyMap()
     }

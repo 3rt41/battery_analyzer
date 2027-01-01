@@ -272,11 +272,16 @@ class ScreenshotTest {
         rule.onNodeWithText("Consumo normale").assertExists()
         rule.onNodeWithText("Perché").assertDoesNotExist()
     }
+    @Test fun `conti di Android in arrivo`() {
+        val s = state(false, false)
+        shot("2-consumi-app-attesa", s.copy(selected = s.selected!!.copy(waiting = true)), Tab.DRAIN)
+        rule.onNodeWithText("Android sta preparando", substring = true).assertExists(); rule.onNodeWithText("Mentre usi le app").assertDoesNotExist()
+    }
     /** Con i conti di Android resta un elenco solo, e il sistema sta in una riga. */
     @Test fun `un elenco solo di app`() {
         val s = state(false, false)
         fun u(pkg: String, name: String, mah: Double, min: Int, on: Double, bg: Double) = AppEnergy(pkg, name, mah, 12 * 60_000, mah / 43.05, min * 60_000L, on, bg)
-        val l = listOf(u("t", "TikTok", 142.0, 45, 9.4, 8.0), u("w", "WhatsApp", 282.0, 33, 5.8, 96.0), u("c", "Claude", 99.0, 35, 5.9, 4.0), u("i", "Intesa Sanpaolo", 185.0, 8, 2.1, 131.0), u("m", "MacroDroid", 40.0, 0, 0.0, 40.0), u("", "Sistema Android", 200.0, 0, 0.0, 0.0), u("", "Kernel di Android", 159.0, 0, 0.0, 0.0))
+        val l = listOf(u("t", "TikTok", 142.0, 45, 9.4, 8.0), u("w", "WhatsApp", 282.0, 33, 5.8, 96.0), u("c", "Claude", 99.0, 35, 5.9, 4.0), u("i", "Intesa Sanpaolo", 185.0, 8, 2.1, 131.0).copy(cause = "il GPS"), u("m", "MacroDroid", 40.0, 0, 0.0, 40.0), u("", "Sistema Android", 200.0, 0, 0.0, 0.0), u("", "Kernel di Android", 159.0, 0, 0.0, 0.0))
         shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(energy = l, energyPct = 45.6)), Tab.DRAIN)
         rule.mainClock.autoAdvance = true
         for (t in listOf("Mentre usi le app", "escluso", "Kernel di Android", "In background")) rule.onNodeWithText(t, substring = true).assertDoesNotExist()
@@ -318,9 +323,11 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals("dati\nscariche", clip?.getItemAt(0)?.text.toString())
     }
     @Test fun iconaHome() {
+        File("build/screens").mkdirs()
         for ((l, on) in listOf(100 to false, 74 to false, 42 to true, 12 to false, 5 to false, 100 to true)) {
+            val w = app.pila.service.IconWidget.cell(RuntimeEnvironment.getApplication(), l, on)
+            File("build/screens", "6-home-$l${if (on) "-carica" else ""}.png").outputStream().use { w.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val b = app.pila.service.IconWidget.draw(RuntimeEnvironment.getApplication(), l, on)
-            File("build/screens").mkdirs()
             File("build/screens", "6-icona-$l${if (on) "-carica" else ""}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }

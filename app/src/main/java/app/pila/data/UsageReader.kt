@@ -19,6 +19,7 @@ import app.pila.core.Fmt
 import app.pila.core.Span
 import app.pila.core.UseEvent
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 data class UsageTimeline(
     val foreground: List<Span>,
@@ -193,6 +194,10 @@ class UsageReader(private val ctx: Context) {
         return pm.getPackagesForUid(uid)?.firstOrNull()
     }
 
+    /** Gli ultimi conti letti: chiederli ad Android costa secondi. */
+    @Volatile var latest: Accounts? = null
+        private set
+
     private fun <T> dump(read: (Sequence<String>) -> T, vararg args: String): T {
         val proc = ProcessBuilder("/system/bin/dumpsys", "batterystats", *args).redirectErrorStream(true).start()
         return try {
@@ -206,20 +211,23 @@ class UsageReader(private val ctx: Context) {
     fun precise(): Accounts? {
         if (!preciseGranted()) return null
         return runCatching {
-            // Col nome di un pacchetto Android salta la cronologia, che qui non serve ed è la parte lenta: le app ci sono comunque tutte.
+            // Ogni richiesta fa rileggere ad Android tutti i contatori, e ci mette secondi: partono insieme.
+            var usage = emptyList<String>()
+            val second = thread { runCatching { usage = dump({ it.toList() }, "--usage") } }
+            // Col nome di un pacchetto salta la cronologia, che qui non serve: le app ci sono comunque tutte.
             val stats = dump(BatteryStatsParser::parse, "-c", ctx.packageName).takeIf { it.uids.isNotEmpty() } ?: dump(BatteryStatsParser::parse, "-c")
-            val usage = runCatching { dump({ it.toList() }, "--usage") }.getOrDefault(emptyList())
-            val back = BatteryStatsParser.background(usage.asSequence())
+            second.join()
+            val uses = BatteryStatsParser.usage(usage.asSequence())
             val now = System.currentTimeMillis()
             val list = stats.uids.map { u ->
                 val pkg = packageOf(u.uid)
-                AppEnergy(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), u.mah, wakeMs = u.wakeMs, bgMah = if (back.isEmpty()) null else back[u.uid] ?: 0.0)
+                AppEnergy(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), u.mah, wakeMs = u.wakeMs, bgMah = if (uses.isEmpty()) null else uses[u.uid]?.bgMah ?: 0.0, cause = uses[u.uid]?.cause)
             }.filter { it.mah >= 1 }
                 .groupBy { it.label }
-                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah }, wakeMs = l.sumOf { it.wakeMs }, bgMah = if (back.isEmpty()) null else l.sumOf { it.bgMah ?: 0.0 }) }
+                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah }, wakeMs = l.sumOf { it.wakeMs }, bgMah = if (uses.isEmpty()) null else l.sumOf { it.bgMah ?: 0.0 }, cause = l.firstNotNullOfOrNull { it.cause }) }
                 .sortedByDescending { it.mah }
-            Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list, usage.filter { it.isNotBlank() }.take(40))
-        }.getOrNull()?.takeIf { it.list.isNotEmpty() }
+            Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list, usage.filter { it.isNotBlank() }.take(24))
+        }.getOrNull()?.takeIf { it.list.isNotEmpty() }.also { latest = it }
     }
 
     // Costanti di UsageEvents.Event: alcune sono pubbliche solo da API 28/29, i valori sono sempre gli stessi.

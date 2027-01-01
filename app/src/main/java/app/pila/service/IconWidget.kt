@@ -12,6 +12,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.util.Log
 import android.widget.RemoteViews
 import androidx.core.graphics.createBitmap
@@ -49,9 +50,28 @@ class IconWidget : AppWidgetProvider() {
         fun pin(c: Context) = runCatching { AppWidgetManager.getInstance(c).requestPinAppWidget(me(c), null, null) }.getOrDefault(false)
 
         private fun view(c: Context, level: Int, charging: Boolean) = RemoteViews(c.packageName, R.layout.icon_widget).apply {
-            setImageViewBitmap(R.id.icon, draw(c, level, charging))
+            setImageViewBitmap(R.id.icon, cell(c, level, charging))
             setContentDescription(R.id.icon, "Pila, batteria al $level%")
             setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
+
+        /**
+         * La cella intera: icona e nome, come li mette la Home. Un widget la riempirebbe tutta e accanto alle app sembrerebbe più
+         * grande e più in basso. Le proporzioni sono misurate su ColorOS: cella larga 206, icona 162, nome a 37 sotto l'icona.
+         */
+        fun cell(c: Context, level: Int, charging: Boolean, scale: Int = 2): Bitmap {
+            val k = scale.toFloat()
+            val b = createBitmap(206 * scale, 226 * scale)
+            val g = Canvas(b)
+            g.drawBitmap(draw(c, level, charging, 162 * scale), 22 * k, 0f, null)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = 0xFFFFFFFF.toInt()
+            p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            p.textAlign = Paint.Align.CENTER
+            p.textSize = 36 * k
+            p.setShadowLayer(3 * k, 0f, k, 0x66000000)
+            g.drawText("Pila", 103 * k, 213.5f * k, p)
+            return b
         }
 
         /** Stessi colori del pannello nella pagina Ora. */
@@ -61,7 +81,7 @@ class IconWidget : AppWidgetProvider() {
             val n = size.toFloat()
             val low = level <= 15 && !charging
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val box = Path().apply { addRoundRect(0f, 0f, n, n, n * .26f, n * .26f, Path.Direction.CW) }
+            val box = Path().apply { addRoundRect(0f, 0f, n, n, n * .215f, n * .215f, Path.Direction.CW) }
             p.color = 0xFF222849.toInt()
             g.drawPath(box, p)
             // Quasi pieno o quasi vuoto non c'è spazio per l'onda.
