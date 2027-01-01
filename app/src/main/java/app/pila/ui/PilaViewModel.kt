@@ -58,6 +58,8 @@ data class DrainReport(
     val judged: DrainStats = stats,
     /** Nomi delle app lasciate fuori dal giudizio, a schermo acceso e spento. */
     val spared: Pair<List<String>, List<String>> = emptyList<String>() to emptyList(),
+    /** Quanto è sceso in tutto il telefono nel periodo di [energy], null se non si sa. */
+    val energyPct: Double? = null,
 )
 
 /** La curva del livello con i suoi periodi, da [from] ad adesso. */
@@ -302,13 +304,18 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
      * I conti di Android hanno un loro inizio: anche i minuti sullo schermo si contano da lì, o il confronto è falso. Se di quel
      * periodo non si sa abbastanza, restano senza.
      */
-    private fun energy(x: Accounts, all: List<Sample>, full: Double?, now: Long): List<AppEnergy> {
+    private fun energy(x: Accounts, all: List<Sample>, full: Double?, now: Long): Pair<List<AppEnergy>, Double?> {
         val since = (x.since ?: Analyzer.sinceFull(all)?.ts)?.takeIf { it > now - 7 * DAY }
         val t = since?.let { pila.usage.timeline(it, now) }?.takeIf { Analyzer.covered(all, since, it.screenFrom) }
-        val seen = t?.let { Analyzer.apps(Analyzer.slice(all, since), it.foreground, full, pila.usage::label).associateBy { a -> a.label } }
-        return x.list.map { u ->
+        val s = if (t != null) Analyzer.slice(all, since) else emptyList()
+        val seen = t?.let { Analyzer.apps(s, it.foreground, full, pila.usage::label).associateBy { a -> a.label } }
+        val known = x.list.map { u ->
             u.copy(pct = if (full != null) u.mah / full * 100 else null, screenMs = seen?.let { it[u.label]?.ms ?: 0 }, screenPct = seen?.let { it[u.label]?.pct ?: 0.0 })
         }
+        // Android può non elencare un'app leggera: se è stata sullo schermo, il display l'ha usato lo stesso.
+        val listed = known.mapTo(HashSet()) { it.label }
+        val others = if (full == null) emptyList() else seen.orEmpty().values.filter { it.label !in listed }.map { AppEnergy(it.pkg, it.label, 0.0, pct = 0.0, screenMs = it.ms, screenPct = it.pct) }
+        return (known + others).sortedByDescending { it.total ?: it.mah } to if (t == null) null else Analyzer.drain(s, full).run { onPct + offPct }
     }
 
     private suspend fun analyze(p: Period) = coroutineScope {
@@ -373,8 +380,8 @@ class PilaViewModel(app: Application) : AndroidViewModel(app) {
         val unplugged = Analyzer.unplugged(all, full)
         val charges = Analyzer.charges(all, full).take(12)
         val situations = Analyzer.situations(all, full)
-        val energy = accounts.await()?.let { energy(it, all, full, now) }
-        val current = measured.copy(energy = energy)
+        val (energy, energyPct) = accounts.await()?.let { energy(it, all, full, now) } ?: (null to null)
+        val current = measured.copy(energy = energy, energyPct = energyPct)
         val access = access()
         val hidden = if (!usage) null else {
             val x = Analyzer.slice(all, last.first, last.last)

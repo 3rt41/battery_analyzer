@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -442,13 +443,19 @@ private fun Expandable(name: String, ms: Long?, open: Boolean?, onClick: () -> U
     ) {
         Text(name, Modifier.weight(1f), style = if (ms == null) Pila.strong else Pila.body, color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (ms != null) Text(Fmt.exact(ms), style = Pila.strong, color = c.ink)
-        Canvas(Modifier.padding(start = 12.dp).size(10.dp, 6.dp)) {
-            if (open == null) return@Canvas
-            val (a, b) = if (open) size.height to 0f else 0f to size.height
-            val w = 1.5.dp.toPx()
-            drawLine(c.muted, Offset(0f, a), Offset(size.width / 2, b), w, androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(c.muted, Offset(size.width / 2, b), Offset(size.width, a), w, androidx.compose.ui.graphics.StrokeCap.Round)
-        }
+        Chevron(open)
+    }
+}
+
+@Composable
+fun Chevron(open: Boolean?) {
+    val c = Pila.colors
+    Canvas(Modifier.padding(start = 12.dp).size(10.dp, 6.dp)) {
+        if (open == null) return@Canvas
+        val (a, b) = if (open) size.height to 0f else 0f to size.height
+        val w = 1.5.dp.toPx()
+        drawLine(c.muted, Offset(0f, a), Offset(size.width / 2, b), w, androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(c.muted, Offset(size.width / 2, b), Offset(size.width, a), w, androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
 
@@ -457,6 +464,17 @@ private fun Expandable(name: String, ms: Long?, open: Boolean?, onClick: () -> U
 fun Meter(share: Float, color: Color, height: Dp = 6.dp) {
     Box(Modifier.fillMaxWidth().height(height).background(Pila.colors.raised, CircleShape)) {
         if (share > 0) Box(Modifier.fillMaxWidth(share.coerceIn(.015f, 1f)).height(height).background(color, CircleShape))
+    }
+}
+
+/** La stessa barra in due parti: schermo acceso e background. */
+@Composable
+fun SplitMeter(on: Float, off: Float, height: Dp = 6.dp) {
+    val c = Pila.colors
+    Row(Modifier.fillMaxWidth().height(height).clip(CircleShape).background(c.raised)) {
+        if (on > .005f) Box(Modifier.weight(on).fillMaxHeight().background(c.on))
+        if (off > .005f) Box(Modifier.weight(off).fillMaxHeight().background(c.off))
+        (1 - on - off).let { if (it > .001f) Spacer(Modifier.weight(it)) }
     }
 }
 

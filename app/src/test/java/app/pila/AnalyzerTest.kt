@@ -767,6 +767,22 @@ class AnalyzerTest {
         assertEquals(setOf(10123, 1000), r.keys)
     }
 
+    @Test fun `quanto consuma un'app, sullo schermo e in background`() {
+        val b = BatteryStatsParser.background(sequenceOf(
+            "  Estimated power use (mAh):", "    Global", "      screen: 300 apps: 300",
+            "    UID u0a123: 185 fg: 20.1 bg: 150 fgs: 3.5 cached: 1.00 ( screen=8.2 (8m 1s) cpu=100 (9m) cpu:fg=20.1 wakelock=2.4 (3m) ) ",
+            "    UID u10a5: 6.20 fg: 6.20 ( cpu=6.20 ) ", "    UID 1000: 90.5 ( cpu=90.5 wakelock=1.5 ) ", "    UID u0i7: 2 bg: 2 ( cpu=2 ) ",
+        ))
+        assertEquals(setOf(10123, 1010005, 1000), b.keys); assertEquals(156.9, b[10123]!!, .01); assertEquals(0.0, b[1010005]!!, 0.0)
+        assertTrue(BatteryStatsParser.background(sequenceOf("    UID 1000: 90.5 ( cpu=90.5 wakelock=1.5 ) ")).isEmpty())
+        // Il display si conta una volta sola, nella parte misurata a schermo acceso.
+        val x = AppEnergy("i", "Banca", 200.0, pct = 4.0, screenMs = 8 * 60_000, screenPct = 2.5, bgMah = 150.0)
+        assertEquals(2.5, x.front!!, .001); assertEquals(3.0, x.back!!, .001); assertEquals(5.5, x.total!!, .001)
+        assertEquals(1.5, x.copy(bgMah = null).back!!, .001); assertEquals(4.0, x.copy(bgMah = null, screenPct = 1.0).total!!, .001)
+        x.copy(screenPct = null, screenMs = null).let { assertEquals(1.0, it.front!!, .001); assertEquals(4.0, it.total!!, .001) }
+        assertEquals(4.0, x.copy(screenPct = null, bgMah = null).total!!, .001)
+    }
+
     @Test fun `la curva non fa gradini e resta sulla lettura`() {
         val f = Fake(0, 48.3).run(90, 10.0, true).run(300, 1.0, false).run(60, 16.0, true)
         val c = Smooth(f.out)

@@ -90,7 +90,7 @@ class Explainer(private val store: Store, private val usage: UsageReader) {
             appendLine("${it.pkg} ${Fmt.dec(it.offMs / 3.6e6)} ${it.rate?.let(Fmt::dec) ?: "-"} ${Fmt.dec(it.restMs / 3.6e6)} ${it.restRate?.let(Fmt::dec) ?: "-"}${if (it.guilty) " PESA" else ""}${if (usage.installed(it.pkg)) "" else " disinstallata"}")
         }
         appendLine("Usate di recente come servizio: " + usage.servicesSince(now - DAY).joinToString())
-        usage.precise()?.let { l -> appendLine("Conti di Android da ${l.since?.let(Fmt::dayTime)}, mAh e minuti sveglia: " + l.list.take(25).joinToString { "${it.label} ${it.mah.toInt()} ${it.wakeMs / 60_000}" }) } ?: appendLine("Conti di Android: non autorizzati")
+        usage.precise()?.let { l -> appendLine("Conti di Android da ${l.since?.let(Fmt::dayTime)}, mAh e minuti sveglia: " + l.list.take(25).joinToString { "${it.label} ${it.mah.toInt()}${it.bgMah?.let { b -> " (${b.toInt()} in background)" }.orEmpty()} ${it.wakeMs / 60_000}" }); l.raw.forEach { appendLine(it.take(260)) } } ?: appendLine("Conti di Android: non autorizzati")
     }
 
     private fun discharge(s: List<Sample>, fullMah: Double?) = buildString {

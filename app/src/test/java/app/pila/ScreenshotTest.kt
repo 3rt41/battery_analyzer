@@ -275,12 +275,17 @@ class ScreenshotTest {
     /** Con i conti di Android resta un elenco solo, e il sistema sta in una riga. */
     @Test fun `un elenco solo di app`() {
         val s = state(false, false)
-        fun u(pkg: String, name: String, mah: Double, min: Int) = AppEnergy(pkg, name, mah, pct = mah / 43.05, screenMs = min * 60_000L, screenPct = 9.0)
-        val l = listOf(u("w", "WhatsApp", 282.0, 44), u("", "Sistema Android", 200.0, 0), u("i", "Intesa Sanpaolo", 185.0, 8), u("", "Kernel di Android", 159.0, 0), u("t", "TikTok", 111.0, 32), u("c", "Claude", 93.0, 34), u("m", "MacroDroid", 40.0, 8), u("f", "Mi Fitness", 18.0, 0))
-        shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(energy = l)), Tab.DRAIN)
-        for (t in listOf("Mentre usi le app", "Conti di Android", "Avanzate", "Kernel di Android")) rule.onNodeWithText(t).assertDoesNotExist()
-        rule.onNodeWithText("8,3%").assertExists() // sistema e kernel insieme
+        fun u(pkg: String, name: String, mah: Double, min: Int, on: Double, bg: Double) = AppEnergy(pkg, name, mah, 12 * 60_000, mah / 43.05, min * 60_000L, on, bg)
+        val l = listOf(u("t", "TikTok", 142.0, 45, 9.4, 8.0), u("w", "WhatsApp", 282.0, 33, 5.8, 96.0), u("c", "Claude", 99.0, 35, 5.9, 4.0), u("i", "Intesa Sanpaolo", 185.0, 8, 2.1, 131.0), u("m", "MacroDroid", 40.0, 0, 0.0, 40.0), u("", "Sistema Android", 200.0, 0, 0.0, 0.0), u("", "Kernel di Android", 159.0, 0, 0.0, 0.0))
+        shot("2-consumi-app-android", s.copy(selected = s.selected!!.copy(energy = l, energyPct = 45.6)), Tab.DRAIN)
+        rule.mainClock.autoAdvance = true
+        for (t in listOf("Mentre usi le app", "escluso", "Kernel di Android", "In background")) rule.onNodeWithText(t, substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Tutto il resto").assertExists()
         rule.onNodeWithText("Solo in background").assertExists()
+        rule.onNodeWithText("5,1%").assertExists() // 2,1 sullo schermo e 3,0 in background
+        rule.onNodeWithText("Intesa Sanpaolo").performScrollTo().performClick()
+        rule.onNodeWithText("A schermo acceso").assertExists(); rule.onNodeWithText("2,1%").assertExists(); rule.onNodeWithText("3,0%").assertExists()
+        rule.onNodeWithText("Tutto il resto").performScrollTo(); save("2-consumi-app-dettaglio")
         assertTop("Ore di schermo", "Consumo delle app")
     }
     @Test fun consumiChiaro() = shot("2-consumi-chiaro", state(true, true), Tab.DRAIN, dark = false)

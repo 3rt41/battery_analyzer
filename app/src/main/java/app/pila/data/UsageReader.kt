@@ -35,8 +35,8 @@ data class UsageTimeline(
         Busy(foreground.filter { it.pkg in pkgs }.map { it.start..it.end }, service.filterKeys { it in pkgs && it !in always }.values.flatten())
 }
 
-/** I conti ufficiali di Android e da quando valgono. */
-data class Accounts(val since: Long?, val list: List<AppEnergy>)
+/** I conti ufficiali di Android e da quando valgono. [raw]: le prime righe originali, per i dati tecnici. */
+data class Accounts(val since: Long?, val list: List<AppEnergy>, val raw: List<String> = emptyList())
 
 /** Chi stava usando il telefono, e quando. Tutto passa da "Accesso ai dati di utilizzo". */
 class UsageReader(private val ctx: Context) {
@@ -193,25 +193,32 @@ class UsageReader(private val ctx: Context) {
         return pm.getPackagesForUid(uid)?.firstOrNull()
     }
 
+    private fun <T> dump(read: (Sequence<String>) -> T, vararg args: String): T {
+        val proc = ProcessBuilder("/system/bin/dumpsys", "batterystats", *args).redirectErrorStream(true).start()
+        return try {
+            proc.inputStream.bufferedReader().useLines(read)
+        } finally {
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroy()
+        }
+    }
+
     /** I conti ufficiali di Android dall'ultima carica completa. Null se non accessibili. */
     fun precise(): Accounts? {
         if (!preciseGranted()) return null
         return runCatching {
-            val proc = ProcessBuilder("/system/bin/dumpsys", "batterystats", "-c").redirectErrorStream(true).start()
-            val stats = try {
-                proc.inputStream.bufferedReader().useLines(BatteryStatsParser::parse)
-            } finally {
-                if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroy()
-            }
+            // Col nome di un pacchetto Android salta la cronologia, che qui non serve ed è la parte lenta: le app ci sono comunque tutte.
+            val stats = dump(BatteryStatsParser::parse, "-c", ctx.packageName).takeIf { it.uids.isNotEmpty() } ?: dump(BatteryStatsParser::parse, "-c")
+            val usage = runCatching { dump({ it.toList() }, "--usage") }.getOrDefault(emptyList())
+            val back = BatteryStatsParser.background(usage.asSequence())
             val now = System.currentTimeMillis()
             val list = stats.uids.map { u ->
                 val pkg = packageOf(u.uid)
-                AppEnergy(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), u.mah, wakeMs = u.wakeMs)
+                AppEnergy(pkg ?: "", pkg?.let(::label) ?: BatteryStatsParser.systemName(u.uid), u.mah, wakeMs = u.wakeMs, bgMah = if (back.isEmpty()) null else back[u.uid] ?: 0.0)
             }.filter { it.mah >= 1 }
                 .groupBy { it.label }
-                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah }, wakeMs = l.sumOf { it.wakeMs }) }
+                .map { (_, l) -> l.first().copy(mah = l.sumOf { it.mah }, wakeMs = l.sumOf { it.wakeMs }, bgMah = if (back.isEmpty()) null else l.sumOf { it.bgMah ?: 0.0 }) }
                 .sortedByDescending { it.mah }
-            Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list)
+            Accounts(stats.since?.takeIf { it in now - 45 * 86_400_000L..now }, list, usage.filter { it.isNotBlank() }.take(40))
         }.getOrNull()?.takeIf { it.list.isNotEmpty() }
     }
 

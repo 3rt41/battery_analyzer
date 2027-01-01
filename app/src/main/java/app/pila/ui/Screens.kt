@@ -265,7 +265,7 @@ fun DrainScreen(s: UiState, a: Actions) {
         val official = r.energy != null
         Title(
             if (official) "Consumo delle app" else "Mentre usi le app",
-            if (!s.access.usage) null else if (official) "Batteria usata da ognuna dall'ultima carica completa, anche in background. Display escluso"
+            if (!s.access.usage) null else if (official) "Dall'ultima carica completa. Tocca un'app per il dettaglio"
             else "Quanto scende il telefono con ognuna aperta, display compreso",
         )
         when {
@@ -275,7 +275,7 @@ fun DrainScreen(s: UiState, a: Actions) {
                     Text("Attiva", style = Pila.strong)
                 }
             }
-            r.energy != null -> AppsByUse(r.energy, a)
+            r.energy != null -> AppsByUse(r.energy, r.energyPct, a)
             else -> {
                 // Tra le app che hanno pesato di più, prima quelle che consumano più in fretta.
                 val rated = r.apps.filter { it.rate != null }.take(8).sortedByDescending { it.rate }
@@ -359,20 +359,62 @@ private fun RateScale(label: String, color: Color, rate: Double?, ready: Boolean
     if (judge && rate != null && ready) Scale(rate, limits, listOf("Contenuto", "Normale", "Alto", "Eccessivo"), listOf(c.energy, c.energy, c.high, c.severe))
 }
 
-/** Un elenco solo: quanto ha usato ogni app, aperta o no. Il sistema sta in una riga, perché non è un'app che si possa chiudere. */
+/**
+ * Un elenco solo: quanto ha consumato ogni app in tutto, sullo schermo e in background. Il resto sta in una riga.
+ * @param whole quanto è sceso in tutto il telefono, null se non si sa
+ */
 @Composable
-private fun AppsByUse(list: List<AppEnergy>, a: Actions) {
-    val c = Pila.colors
+private fun AppsByUse(list: List<AppEnergy>, whole: Double?, a: Actions) {
     val (apps, system) = list.partition { it.pkg.isNotEmpty() }
     val shown = apps.take(8)
-    val rest = system.sumOf { it.mah }
-    val top = max(rest, shown.maxOfOrNull { it.mah } ?: 0.0).coerceAtLeast(1.0)
-    fun value(pct: Double?, mah: Double) = if (pct != null) "${Fmt.dec(pct)}%" else "${Fmt.int(mah)} mAh"
-    shown.forEach { b ->
-        val note = b.screenMs?.let { if (it < 60_000) "Solo in background" else "${Fmt.duration(it)} sullo schermo" }
-        AppRow(b.pkg, b.label, value(b.pct, b.mah), (b.mah / top).toFloat(), c.on, note, a)
+    val rest = if (whole != null) max(0.0, whole - shown.sumOf { it.total ?: 0.0 }) else system.sumOf { it.total ?: 0.0 }
+    val top = max(rest, shown.maxOfOrNull { it.total ?: 0.0 } ?: 0.0).coerceAtLeast(.1)
+    shown.forEach { key(it.pkg) { AppUse(it, top, a) } }
+    if (rest >= .1) AppRow(
+        "", if (whole != null) "Tutto il resto" else "Sistema Android", "${Fmt.dec(rest)}%", (rest / top).toFloat(), Pila.colors.muted,
+        if (whole != null) "Sistema, rete e app minori" else "Lavora per tutte le app", a,
+    )
+}
+
+/** Un'app col suo totale; toccandola si vede quanto è dello schermo e quanto del background. */
+@Composable
+private fun AppUse(x: AppEnergy, top: Double, a: Actions) {
+    val c = Pila.colors
+    var open by rememberSaveable(x.pkg) { mutableStateOf(false) }
+    val front = x.front; val back = x.back
+    val split = front != null && back != null
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = split, onClickLabel = if (open) "Chiudi" else "Apri il dettaglio") { open = !open }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AppIcon(x.pkg)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(x.label, Modifier.weight(1f), style = Pila.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(x.total?.let { "${Fmt.dec(it)}%" } ?: "${Fmt.int(x.mah)} mAh", Modifier.padding(start = 8.dp), style = Pila.strong, color = c.ink)
+                if (split) Chevron(open)
+            }
+            if (x.total != null) Box(Modifier.padding(vertical = 5.dp)) { SplitMeter(((front ?: x.total!!) / top).toFloat(), ((back ?: 0.0) / top).toFloat()) }
+            x.screenMs?.let { Text(if (it < 60_000) "Solo in background" else "${Fmt.duration(it)} sullo schermo", style = Pila.small, color = c.muted) }
+        }
     }
-    if (rest > 0) AppRow("", "Sistema Android", value(system.sumOf { it.pct ?: 0.0 }.takeIf { system.all { x -> x.pct != null } }, rest), (rest / top).toFloat(), c.muted, "Lavora per tutte le app", a)
+    if (open && split) Column(Modifier.padding(start = 54.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val ms = x.screenMs
+        Share(c.on, "A schermo acceso", front!!, if (ms != null && ms >= 5 * 60_000) "Display compreso, ${Fmt.dec(front / (ms / HOUR.toDouble()))}% all'ora" else "Display compreso")
+        Share(c.off, "In background", back!!, if (x.wakeMs >= 60_000) "Ha tenuto sveglio il telefono per ${Fmt.duration(x.wakeMs)}" else null)
+        Pill("Impostazioni dell'app", false, { a.openApp(x.pkg) })
+    }
+}
+
+@Composable
+private fun Share(color: Color, name: String, pct: Double, note: String?) = Row(verticalAlignment = Alignment.Top) {
+    Box(Modifier.padding(top = 6.dp, end = 10.dp)) { Dot(color) }
+    Column(Modifier.weight(1f)) {
+        Text(name, style = Pila.body, color = Pila.colors.ink)
+        if (note != null) Text(note, style = Pila.small, color = Pila.colors.muted)
+    }
+    Text("${Fmt.dec(pct)}%", style = Pila.strong, color = Pila.colors.ink)
 }
 
 /** Una risposta sola, sempre presente: c'è un'app che consuma a schermo spento, forse c'è, oppure no. */

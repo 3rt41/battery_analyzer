@@ -85,15 +85,27 @@ data class AppDrain(val pkg: String, val label: String, val ms: Long, val pct: D
 }
 
 /**
- * Quanto ha usato un'app secondo i conti di Android, aperta o no: arrivano solo con la modalità precisa.
+ * Quanto ha consumato un'app: sullo schermo, misurato, e in background, dai conti di Android. Solo con la modalità precisa.
  * @param pkg vuoto per le parti del sistema
- * @param pct [mah] in percentuale della batteria, null se non se ne sa la capacità
- * @param screenMs nello stesso periodo, il tempo con l'app sullo schermo, e [screenPct] quanto è sceso il telefono intanto; null se non si sa
+ * @param mah quanto le attribuisce Android in tutto, e [pct] lo stesso in percentuale della batteria, null se non se ne sa la capacità
+ * @param bgMah la parte di [mah] usata mentre non era sullo schermo, null se questo Android non la distingue
+ * @param screenMs nello stesso periodo, il tempo con l'app sullo schermo, e [screenPct] quanto è sceso il telefono intanto, display compreso; null se non si sa
  */
 data class AppEnergy(
     val pkg: String, val label: String, val mah: Double, val wakeMs: Long = 0,
-    val pct: Double? = null, val screenMs: Long? = null, val screenPct: Double? = null,
-)
+    val pct: Double? = null, val screenMs: Long? = null, val screenPct: Double? = null, val bgMah: Double? = null,
+) {
+    /** In background. Senza la divisione di Android, ciò che supera quanto è sceso il telefono con l'app davanti. */
+    val back: Double? get() = when {
+        pct == null -> null
+        bgMah != null -> if (mah > 0) pct * (bgMah / mah).coerceIn(0.0, 1.0) else 0.0
+        else -> screenPct?.let { (pct - it).coerceAtLeast(0.0) }
+    }
+
+    /** Con l'app sullo schermo. */
+    val front: Double? get() = screenPct ?: back?.let { pct!! - it }
+    val total: Double? get() = front?.let { f -> f + back!! } ?: pct
+}
 
 /**
  * Un'app che consuma a schermo spento. [rate] è il ritmo mentre lavora, [restRate] quello alla stessa ora e con la stessa rete
